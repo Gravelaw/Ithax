@@ -351,7 +351,8 @@ def test_the_solver_settings_reach_every_point_of_the_front(
     document = two_goals()
     document["solver"] = {"time_limit": "1 min", "mip_gap": 0.01}
     assert front(document, tmp_path)["front"]
-    assert seen and all(o == {"time_limit": 60.0, "mip_rel_gap": 0.01} for o in seen)
+    assert seen
+    assert all((o["time_limit"], o["mip_rel_gap"]) == (60.0, 0.01) for o in seen)
 
 
 def test_goals_whose_coefficients_sum_beyond_a_float_are_e521() -> None:

@@ -147,7 +147,7 @@ def test_building_the_service_does_not_import_the_fit(tmp_path: Path) -> None:
         f"root = Path({str(tmp_path)!r})\n"
         "config = ServiceConfig(config_dir=root / 'c', data_dir=root / 'd', port=1, token='t')\n"
         "app = create_app(config)\n"
-        "heavy = ['ithax.model.fit', 'scipy.stats', 'pandas', 'pyomo', 'highspy', 'mesa', 'pysd',"
+        "heavy = ['ithax.model.fit', 'scipy.stats', 'pandas', 'highspy', 'mesa', 'pysd',"
         " 'simpy', 'ithax_scip_driver', 'pyscipopt']\n"
         "loaded = [name for name in heavy if name in sys.modules]\n"
         "print(sorted(app.state.service.adapters), loaded)\n"

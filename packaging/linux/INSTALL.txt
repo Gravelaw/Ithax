@@ -3,8 +3,8 @@ Ithax for Linux (x86_64)
 
 Ithax models, simulates and optimizes processes without writing code. This folder holds
 everything it needs: its own Python, the engine service, the Phase 1 engines (SimPy, HiGHS,
-Pyomo, Optuna), the interface, the ten templates and the desktop window. Installing and
-running it needs no network and no administrator rights.
+Optuna), the interface, the ten templates and the desktop window. Installing and running it
+needs no network and no administrator rights.
 
 The package is not signed. Check it against its checksum before installing:
 the file ithax-<version>-linux-x86_64.tar.gz.sha256 comes with the archive, and

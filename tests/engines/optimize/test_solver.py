@@ -1,7 +1,7 @@
-"""The HiGHS solve through Pyomo (AKS-108; ``docs/research/spec-2-solver-layer.md``).
+"""The HiGHS solve (AKS-108, #1156; ``docs/research/spec-2-solver-layer.md``).
 
 Every claim of the research note's Decision that the adapter relies on is checked here
-against the installed Pyomo and HiGHS: the status mapping, the second solve with presolve
+against the installed HiGHS: the status mapping, the second solve with presolve
 off, duals for continuous problems only, slacks per ``op``, the tolerance for "tight", and
 what happens to a variable no objective or constraint uses.
 """
@@ -11,10 +11,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import pytest
-from pyomo.contrib.solver.common.results import TerminationCondition
-from pyomo.contrib.solver.common.util import NoDualsError
 
-from ithax.engines.optimize import solver
+from ithax.engines.optimize import highs, solver
+from ithax.engines.optimize.highs import Condition
 from ithax.engines.optimize.solver import (
     TIGHT_TOLERANCE,
     Outcome,
@@ -140,7 +139,6 @@ def test_a_slack_per_op() -> None:
 
 
 def test_a_variable_nothing_uses_still_gets_a_value_within_its_bounds() -> None:
-    # Without the zero terms Pyomo leaves such a variable's value None (seen in probing).
     outcome = solve(
         program(
             [
@@ -203,7 +201,7 @@ def test_a_violated_constraint_with_no_terms_makes_the_program_infeasible(
 def test_a_program_with_no_variables_is_optimal_at_zero_without_the_solver(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # HiGHS through Pyomo answers "unknown" for a model with no variables (seen in probing).
+    # HiGHS answers "unknown" for a model with no variables (seen in probing).
     def no_solver(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("the solver was called")
 
@@ -258,8 +256,8 @@ UNBOUNDED_INTEGERS = program(
 def test_an_unbounded_integer_program_is_settled_by_a_second_solve_without_presolve() -> None:
     # The first solve leaves it open; the adapter's second solve with presolve off says
     # unbounded (docs/research/spec-2-solver-layer.md).
-    first = solver._solve_once(solver._pyomo_model(UNBOUNDED_INTEGERS).model, {})
-    assert first.termination_condition == TerminationCondition.infeasibleOrUnbounded
+    first = solver._solve_once(solver._highs_model(UNBOUNDED_INTEGERS).model, {})
+    assert first.termination_condition == Condition.infeasibleOrUnbounded
     assert solve(UNBOUNDED_INTEGERS).status == "unbounded"
 
 
@@ -272,7 +270,7 @@ def test_still_infeasible_or_unbounded_after_the_second_solve_stops_the_solver(
     def open_ended(model: Any, options: dict[str, object]) -> Any:
         calls.append(dict(options))
         results = real(model, options)
-        results.termination_condition = TerminationCondition.infeasibleOrUnbounded
+        results.termination_condition = Condition.infeasibleOrUnbounded
         return results
 
     monkeypatch.setattr(solver, "_solve_once", open_ended)
@@ -298,23 +296,16 @@ def test_any_other_ending_stops_the_solver_with_its_name(
     assert str(stopped.value) == f"HiGHS ended with the termination condition {condition}"
 
 
-def test_an_integer_program_has_no_duals_from_pyomo() -> None:
+def test_an_integer_program_has_no_duals_from_highs() -> None:
     # The reason duals are read for continuous programs only.
-    built = solver._pyomo_model(KNAPSACK)
-    results = solver._solve_once(built.model, {})
-    results.solution_loader.load_vars()
-    with pytest.raises(NoDualsError):
-        results.solution_loader.get_duals()
+    built = solver._highs_model(KNAPSACK)
+    assert solver._solve_once(built.model, {}).duals is None
 
 
-def test_a_solver_that_is_not_available_stops(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Unavailable:
-        def available(self) -> bool:
-            return False
-
-    monkeypatch.setattr(solver, "SolverFactory", lambda name: Unavailable())
-    with pytest.raises(SolverStopped, match="unavailable"):
-        solve(PRODUCT_MIX)
+def test_a_program_highs_refuses_ends_as_an_error() -> None:
+    model = highs.Program(True, [1.0], [0.0], [1.0], [False])
+    model.add_row(">=", 1.0, [(0, solver.LARGEST_COEFFICIENT)])
+    assert model.solved({}).termination_condition is Condition.error
 
 
 # --- tight, version ---------------------------------------------------------------------------
@@ -414,7 +405,7 @@ def test_a_probe_that_ends_without_an_optimum_claims_nothing(
         calls.append(1)
         results = first(model, options)
         if len(calls) > 1:
-            results.termination_condition = TerminationCondition.iterationLimit
+            results.termination_condition = Condition.iterationLimit
         return results
 
     monkeypatch.setattr(solver, "_solve_once", stopped_probe)

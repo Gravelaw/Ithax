@@ -446,10 +446,6 @@
       "licence": "Apache-2.0",
       "note": "License-Expression; LICENSE in .dist-info; installed without matplotlib (#401)"
     },
-    "pyomo": {
-      "version": "6.11.0",
-      "licence": "BSD-3-Clause"
-    },
     "pyscipopt": {
       "version": "6.3.0",
       "licence": "MIT",

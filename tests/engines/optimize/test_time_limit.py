@@ -21,13 +21,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from pyomo.contrib.solver.common.factory import SolverFactory
 
 from ithax.engines.optimize import front as optimize_front
 from ithax.engines.optimize import solver
 from ithax.engines.optimize.adapter import SOLUTION_FILE, HighsAdapter
 from ithax.engines.optimize.front import front
-from ithax.engines.optimize.solver import DEADLINE, SolverStopped, capped, solve
+from ithax.engines.optimize.highs import Program, Results
+from ithax.engines.optimize.solver import DEADLINE, INTERRUPT, SolverStopped, capped, solve
 from ithax.engines.optimize.translate import read_input
 from ithax.engines.time_limit import (
     LAST,
@@ -101,20 +101,13 @@ def ran(document: Mapping[str, Any], workdir: Path, limit_s: float | None) -> di
 def limits_of_solves(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """The ``time_limit`` HiGHS is given at each solve."""
     seen: list[float] = []
-    real = SolverFactory(solver._SOLVER)
+    real = Program.solved
 
-    class Asked:
-        def available(self) -> bool:
-            return True
+    def solved(self: Program, options: Mapping[str, Any], *more: Any) -> Results:
+        seen.append(options.get("time_limit", math.inf))
+        return real(self, options, *more)
 
-        def version(self) -> Any:
-            return real.version()
-
-        def solve(self, model: object, **given: Any) -> Any:
-            seen.append(given["solver_options"].get("time_limit", math.inf))
-            return real.solve(model, **given)
-
-    monkeypatch.setattr(solver, "SolverFactory", lambda _name: Asked())
+    monkeypatch.setattr(Program, "solved", solved)
     return seen
 
 
@@ -464,3 +457,53 @@ def test_a_limit_that_is_no_time_is_none(tmp_path: Path, text: str) -> None:
     assert read_time_limit(tmp_path) is None
     (tmp_path / LIMIT_FILE).write_text(text, encoding="utf-8")
     assert read_time_limit(tmp_path) is None
+
+
+def test_a_cancel_ends_a_solve_that_is_under_way(tmp_path: Path) -> None:
+    """#1156: HiGHS asks for the run's cancel while it searches. Before, it searched on until
+    its worker was terminated."""
+    HighsAdapter().translate(loaded(hard()), None, tmp_path)
+    cancel = threading.Event()
+    asked: list[float] = []
+
+    def ask() -> None:
+        asked.append(time.monotonic())
+        cancel.set()
+
+    timer = threading.Timer(1.0, ask)
+    HighsAdapter().run(tmp_path, lambda _: timer.start(), cancel, 1)
+    assert time.monotonic() - asked[0] < 5.0  # far below the time the search needs
+    assert not (tmp_path / SOLUTION_FILE).exists()
+
+
+@pytest.mark.parametrize("workers", [1, 2, 1])
+def test_a_solve_keeps_to_the_run_s_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workers: int
+) -> None:
+    """HiGHS's scheduler is one in a process, and refuses a solve that asks for another number
+    of threads than it was started with (#1156)."""
+    seen: list[Any] = []
+    real = Program.solved
+
+    def solved(self: Program, options: Mapping[str, Any], *more: Any) -> Results:
+        seen.append(options["threads"])
+        return real(self, options, *more)
+
+    monkeypatch.setattr(Program, "solved", solved)
+    HighsAdapter().translate(loaded(two_goals()), None, tmp_path)
+    HighsAdapter().run(tmp_path, lambda _: None, threading.Event(), workers)
+    solution = HighsAdapter().collect(tmp_path).solution
+    assert solution is not None and solution["status"] == "optimal"
+    assert solution["trade_off"]["front"]
+    assert set(seen) == {workers}
+
+
+def test_what_the_cancel_raises_is_not_lost(tmp_path: Path) -> None:
+    """HiGHS would end with an error of its own, which names no cause."""
+    HighsAdapter().translate(loaded(hard()), None, tmp_path)
+
+    def broken() -> bool:
+        raise OSError("the cancel cannot be read")
+
+    with pytest.raises(OSError, match="cannot be read"):
+        solve(read_input(tmp_path), options={INTERRUPT: broken})

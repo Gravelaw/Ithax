@@ -84,6 +84,7 @@ def test_random_sites_match_an_enumeration(seed: int) -> None:
 def test_the_job_shop_ft06_takes_55(limit: float) -> None:
     """At 1e7 it was reported as 47. At 1e9 the strict solve still breaks a row, and the plan
     comes from the solve with its yes/no values fixed, proven by the bound."""
+    solve(one_row(1.0, ">=", 1.0), options={"threads": 1})  # its one thread is not kept (#1156)
     program = job_shop(limit)
     found = solve(program, probe=False)
     assert found.status == "optimal"
@@ -180,6 +181,34 @@ def test_a_coefficient_highs_refuses_gives_no_plan(limit: float) -> None:
         solve(sites(limit, *TWO_SITES))
     with pytest.raises(PlanBroken):
         solve(one_row(limit, ">=", 1.0))
+
+
+@pytest.mark.parametrize(("op", "rhs"), [(">=", 1e20), ("==", -1e21), ("<=", -1e20)])
+def test_a_limit_too_far_to_reach_for_highs_gives_no_plan(op: str, rhs: float) -> None:
+    """HiGHS refuses such a row; before #1156 it was left out of the solve."""
+    options = highspy.Highs()  # type: ignore[no-untyped-call]
+    assert options.getOptionValue("infinite_bound")[1] == solver.INFINITE
+    with pytest.raises(PlanBroken):
+        solve(one_row(1.0, op, rhs))
+    assert solve(one_row(1.0, "<=", 1e21)).status == "optimal"  # any plan meets this one
+
+
+def test_a_cancel_in_the_last_solve_of_a_broken_plan_is_a_cancel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken_at(monkeypatch, 0, 1)
+    real, count = solver._attempt, itertools.count()
+    cancelled: list[bool] = []
+
+    def attempt(*args: Any, **kwargs: Any) -> Any:
+        if next(count) == 2:
+            cancelled.append(True)
+            raise SolverStopped("interrupted")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(solver, "_attempt", attempt)
+    with pytest.raises(SolverStopped, match="cancelled"):
+        solve(sites(1e4, *TWO_SITES), stop=lambda: bool(cancelled))
 
 
 def transport(unit: float) -> LinearProgram:

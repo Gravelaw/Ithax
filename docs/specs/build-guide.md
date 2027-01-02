@@ -76,7 +76,7 @@ src/ithax/
   engines/              adapter interface and plugin loading
   engines/process/      SimPy adapter
   engines/optimize/     HiGHS adapter
-  engines/nonlinear/    SCIP adapter (through Pyomo)
+  engines/nonlinear/    SCIP adapter
   engines/system_dynamics/  PySD adapter
   engines/agent/        Mesa adapter
   runs/                 run targets (local, and the remote target over SSH), job states, results writing, simulation-based search (Optuna), chains
@@ -175,7 +175,7 @@ Build in the order of the table's rows (rule 2 says when others run beside the c
 | M33 | Planning: routing | 1, 3, planning spec | A `routing` domain on a PyVRP adapter (MIT, with its licence record): depots, vehicles, stops, demands, time windows and a distance table. Distances are straight-line or a matrix the user supplies; no map data is bundled or fetched. Benchmark: CVRPLIB X-n101-k25 within a stated gap of its best-known value in a stated time. A route plot. Its API and MCP tool land with a parity test, and it ships one template. |
 | M41 | Pipe networks | 5 | A domain on WNTR, which wraps EPANET: pipes, tanks, pumps and demands. Known answer: EPANET's Net1. Parent issue: #910. |
 | M39 | Projects and staff rosters | 1, 3, planning spec | Project schedules with crews and staff rosters, on M31's CP-SAT driver. Known answers: PSPLIB's J30 optima, and a published roster named first. Parent issue: #908. |
-| M32 | Planning: larger indexed models | 1, 2, 3 | The `optimization` format, which M26a gave a set of pairs and an ordered set with a lag, grows by additions only (F7): a variable is declared only over the pairs that exist, and a table is filled from an imported data file. A master-planning model of about 100,000 variables, built from a spreadsheet, loads and solves within a time and a peak memory that the milestone's research note records on the agent container. The note also says whether linopy replaces Pyomo for building large models. |
+| M32 | Planning: larger indexed models | 1, 2, 3 | The `optimization` format, which M26a gave a set of pairs and an ordered set with a lag, grows by additions only (F7): a variable is declared only over the pairs that exist, and a table is filled from an imported data file. A master-planning model of about 100,000 variables, built from a spreadsheet, loads and solves within a time and a peak memory that the milestone's research note records on the agent container. The note also says whether linopy should build large models in place of the direct call to HiGHS. |
 | M43 | Energy systems | 5 | Supply, storage and demand over a year on PyPSA and HiGHS, after M32's tables from files. A published answer is named before the work starts. Parent issue: #912. |
 | M25a | Spec 5: multibody models | 5 | The `multibody` adapter (MuJoCo; #231) passes its benchmarks and ships with a template, with its bodies-and-joints notation and its plots. It needs M35, M21a and M23a, not the 3D viewer. Parent issue: #557. |
 | M44 | Spread through a network of contacts | 5 | Agents on a contact network, and agents that stay a set time in a state (#931). Known answer: the epidemic size on a random network, read at its source. Parent issue: #913. |
