@@ -44,7 +44,8 @@ export function ranMarks({ body }: LastAnswer, option: string): Map<string, RanM
   // What is inside a batch or an assembly, where a sink took some: `count` has each as one (issue 820).
   const inside = new Map(metrics.map(([name, { mean }]) => [name, mean]));
   for (const [name, estimate] of metrics) {
-    const [, id, measure = ""] = /^(.+)\.(utilization|wait\.mean|created|count)$/.exec(name) ?? [];
+    const [, id, measure = ""] =
+      /^([^.]+)\.(utilization|wait\.mean|created|count)$/.exec(name) ?? [];
     if (id === undefined || id === "model" || estimate.mean === null) continue;
     const mark = marks.get(id) ?? {
       busy: null,

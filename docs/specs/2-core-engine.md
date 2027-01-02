@@ -112,7 +112,7 @@ Where they differ from the summary above, these win.
 | Type | Ports | Settings | Behaviour |
 | --- | --- | --- | --- |
 | `source` | `out` | `interarrival` (distribution) or, from format 0.8, `arrival_rate` (see "Arrival rate"), optional `first_arrival` (time quantity, not with `arrival_rate`), `max_items` (integer), `attributes` (object of distributions of plain numbers, by attribute name, format 0.16, see "Attributes") | Creates one item, waits one interarrival time, repeats. The first item is created at `first_arrival`, 0 s when absent; after `max_items` items the source stops (proposed default, owner to confirm). With `arrival_rate`, items arrive at a rate that changes over a repeating period |
-| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `wait_target` (time above 0, format 0.23, see "Percentiles"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
+| `server` | `in`, `out` | `capacity` (integer), `service` (distribution), optional `queue_capacity` (integer), `discipline`, `pool`, `patience` (distribution, format 0.11, see "Reneging"), `wait_target` (time above 0, format 0.23, see "Percentiles"), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`), `learning_rate` (a number above 0 and at most 1, format 0.19, see "Learning curve"), `types` (format 0.23, see "Item types") | Items wait in the server's own queue, then hold one unit of capacity for one service time |
 | `delay` | `in`, `out` | `time` (distribution) | Holds each item for the sampled time; no queue, no capacity limit |
 | `branch` | `in`, one output per route | `routes` (array of identifiers, required; one output port per entry, named by the entry), `rule` (`probability`, `shortest_queue`, from format 0.16 `attribute` or, from format 0.23, `least_busy`), `weights` (object keyed by route, required for `probability`), `attribute` (identifier) and `matches` (object of numbers keyed by route), both required for `attribute` | Sends each item down one route |
 | `queue` | `in`, `out` | `capacity` (integer), optional `discipline`, optional `patience` (distribution, format 0.11, see "Reneging"), optional `wait_target` (time above 0, format 0.23, see "Percentiles"), optional `on_full` (`block`, default, or `discard`: the item leaves and is counted in `<queue>.discarded`), `priority_attribute` (identifier, format 0.16, required for `discipline` `priority`) | A standalone buffer, for use ahead of a batch or branch |
@@ -124,7 +124,7 @@ Where they differ from the summary above, these win.
 | `schedule` | none | `target`, `shifts`, optional `period` (time quantity, default 24 h) | Changes the capacity of a server or pool over time |
 | `opening_hours` | none | `targets` (array of identifiers, at least one), `hours` (array of `{start, end}`, at least one), optional `period` (time quantity, default 24 h); format 0.23, see "Opening hours" | Opens and closes several sources, servers and pools at the same hours |
 | `failure` | none | `target`, `time_to_failure`, `time_to_repair`, optional `per_unit` (true or false) and `preventive` (`{age, duration}`), both format 0.13, and `speed` (a number at least 0 and below 1, format 0.14), `crew` (`moves`, the default, or `stays`) and `stop_at_failed` (a whole number of at least 1), both format 0.21 (see "Failure") | Takes a server out of service at random and returns it after repair |
-| `sink` | `in` | optional `time_target` (time above 0, format 0.23, see "Percentiles") | Removes the item and records its statistics |
+| `sink` | `in` | optional `time_target` (time above 0, format 0.23, see "Percentiles"), `types` (format 0.23, see "Item types") | Removes the item and records its statistics |
 
 Item attributes, the `attribute` rule and the `priority` discipline come in format 0.16 (#358, see "Attributes").
 M19 also added time-varying arrivals (D10), and leaving the queue, assembly, periodic stock policies and partial availability (D11), each under its own rule below; probabilistic calendars and multitasking come in Phase 3 (D11).
@@ -143,6 +143,24 @@ Rules that apply across blocks:
   W501 (spec 1) warns when no source gives an attribute a branch or a `priority_attribute` names.
   An attribute's distribution takes plain numbers, inline or from a `data` column without a unit (E162 for a column with one), and `matches` may all be 0.
   The priority and attribute routing benchmarks check it.
+- **Item types** (#1164; M24a, #616; `docs/decisions/2027-01-02-item-types-by-a-number.md`).
+  `types` on a server is `{"attribute": <name>, "setup": <distribution>, "each": {<type>: {"equals": <number>, "service": <distribution>, "setup": <distribution>, "setup_after": {<other type>: <distribution>}}, ...}}`; `attribute`, `each` and each type's `equals` are required, the rest optional.
+  An item is of the first type, in the order written, whose `equals` is the item's number for the attribute; it may be of none.
+  `each` has at least one type; a type's name is an identifier (E111), no two are given the same number (E123; of two that a parameter makes the same, the first gets the items), and a `setup_after` names another of the types (E121).
+  A type's `service` takes the place of the server's own for its items.
+  A unit keeps the type it served last, through idle time, shifts and failures.
+  When it turns to an item of another type it is first set up: for the time that the new type's `setup_after` gives for the type before, else the type's `setup`, else the `setup` of `types`, else not at all.
+  An item of no type counts as a type of its own, with the server's `service` and the `setup` of `types`.
+  A unit's first item in a replication needs no set-up.
+  An item takes a free unit that served its own type last; without one, a unit that has served nothing yet; otherwise the unit that has been free the longest, which a failure of a free unit takes as well; a repaired unit is free from its repair.
+  A free unit at full speed comes before all that a failure has slowed ("Partial availability"), and a slowed unit keeps its type.
+  The order of the waiting items does not look at set-ups: `discipline` alone gives it.
+  An item's wait ends as its unit turns to it, before the set-up, and the unit, and the pool's with `pool`, is busy from then on; a failure suspends a set-up as it does a service.
+  The service time is drawn first and the set-up after it, both from the server's stream at that instant, and nothing is drawn where there is no set-up; `learning_rate` shortens the service alone.
+  On a sink, `types` has the `attribute` and for each type its `equals`; a batch or an assembly is of its first unit's type ("Attributes").
+  Both report results for each type ("Statistic definitions").
+  W201 is given where even the shortest of the types' mean service times overloads the server; how many items come of each type, and the set-ups, are not worked out.
+  The item types and set-ups benchmarks check it.
 - **Blocking.** If the next block cannot accept an item, the item stays where it is and keeps holding its capacity.
   In M2 only a server with `queue_capacity` can refuse: it accepts an item while a unit is free or fewer than `queue_capacity` items wait (so `queue_capacity` 0 accepts only into a free unit).
   A server whose finished item is refused keeps it on its unit, which stays busy (and counts as busy in `utilization`) until the item moves, or until the unit fails ("Failure"); a delay always accepts and holds a refused item past its sampled time; a branch always accepts and keeps a refused item itself, so the unit upstream of a branch is freed.
@@ -362,6 +380,7 @@ The store default ("Store" above) and the queue's `on_full` default (`block`, "B
 | `<sink>.count` | Items reaching the sink after warm-up |
 | `<sink>.items` | Items reaching the sink after warm-up, every item inside a batch or an assembly counted, where `<sink>.count` and `<sink>.throughput` count the batch or assembly as one; equal to `<sink>.count` without them (#820) |
 | `<server>.state.<state>`, `<pool>.state.<state>` | The share of its units' time in each state ("How a station spends its time"; #820) |
+| `<server>.<type>.wait.<statistic>`; `<sink>.<type>.cycle_time.<statistic>`, `<sink>.<type>.count`, `<sink>.<type>.throughput` | The same over the items of one of the block's `types` ("Item types"; #1164), `.within_target` with a target; an item of no type is in the block's own results only |
 | `<server\|queue>.reneged` | Items that left the block's waiting line when their patience ran out ("Reneging"), counted when they leave, at or after warm-up, divided by the period: a rate, like `discarded`; 0 without `patience` (#353) |
 | `<source>.discarded`, `<queue>.discarded` | Items discarded after warm-up, divided by the period: a rate, like throughput. A source discards an item its next block refuses; a `queue` with `on_full` `discard` an item arriving when it is full; a batch discarded counts once (confirmed at M4, AKS-105; owner to confirm) |
 | `model.wip.mean` | Time-weighted number of items in the system: created and not yet at a sink or discarded |
@@ -443,6 +462,7 @@ At every instant each of a server's `capacity` units, or a pool's, is in one sta
 | State | A unit is in it while |
 | --- | --- |
 | `working` | it serves an item |
+| `setup` (servers with `types`) | it is set up for an item of another type ("Item types"); `utilization` and `utilization.working` count it as busy, since the station cannot do more |
 | `blocked` | it holds an item that cannot go on: a server's unit, a finished item that the next block refused ("Blocking"); a pool's, such an item or one whose server unit has failed |
 | `waiting` (servers only) | it holds an item that waits for a pool unit ("Pool") |
 | `down` (servers only) | it has failed, whatever item it holds, or `stop_at_failed` stops it while it is free ("Failure") |
@@ -481,6 +501,8 @@ Each engine's answer is also checked against its own model, with no known answer
 | Periodic review (R, S) | Poisson demand of 5 a day (exponential interarrival, mean 4.8 h) → store initial 20, `order_up_to` 20, `review_period` 24 h, `lead_time` constant 48 h → sink; 30 replications of 48,000 h, warm-up 240 h | `stock.mean` 7.5594, fill rate 0.958096 so `stockouts` 416.948 over the 1,990 observed days, `queue_length.mean` 0.059393, `orders` (1 − e⁻⁵) a day (CWI note on inventory models, eq. 3.10) | M19 |
 | Orders in multiples (R, s, nQ) | Arrivals constant every 6 min from 3 min → store initial 30, `reorder_point` 20, `order_quantity` 4, `multiples` true, `review_period` 1 h, `lead_time` constant 30 min → sink; 2 replications of 1,002 h, warm-up 2 h | `stock.mean` 13.0; `orders` one an hour (alternately 8 and 12 units); `stockouts` 0 | M19 |
 | Priority, two classes | Two Poisson sources, 0.3/min with `attributes` class 1 and 0.4/min with class 2, into one server, exponential service of mean 1 min, `discipline` `priority` by class → branch `attribute` by class → a sink per class | `exit_high.cycle_time.mean` 120 s and `exit_low.cycle_time.mean` 260 s (waits 1 min and 10/3 min, Cobham's formula), `till.wait.mean` 140 s, `till.utilization` 0.7, `exit_high.throughput` 0.3/min | M19 |
+| Item types | Two Poisson sources, 0.3/min of class 1 and 0.2/min of class 2, into one server with `types` quick and slow, exponential service of mean 30 s and 2 min, `discipline` `priority` by class → a sink with the same `types` | `till.quick.wait.mean` 61.76 s and `till.slow.wait.mean` 137.25 s (Cobham's formula, W0 0.875 min), `till.wait.mean` 91.96 s, `exit.quick.cycle_time.mean` 91.76 s, `exit.slow.cycle_time.mean` 257.25 s, `till.utilization` 0.55, `exit.quick.throughput` 0.3/min | M24a |
+| Set-ups | An item every 5 min, of type a, b or c with shares 1/2, 1/4, 1/4, into one server of constant 4, 6 and 8 min with a set-up for each pair of types, from 2 to 12 min | One item each 9.75 min (mean service 5.5 min, mean set-up 4.25 min): `exit.throughput` 1/585 per s, half of it a and a quarter c; `machine.state.setup` 0.4359 and `machine.state.working` 0.5641 | M24a |
 | Attribute routing | Poisson arrivals 1/min, `attributes` kind drawn from 1, 2, 2, 2 → branch `attribute` by kind → kind 1 to one sink, kind 2 to another | `exit_one.throughput` 1/4 per min, `exit_two.throughput` 3/4 per min (thinning) | M19 |
 | Arrival rate | A source with `arrival_rate` 75/h from 8 h to 12 h and 48/h from 12 h to 17 h (JaamSim's example: one every 0.8 min to noon and every 1.25 min after) → sink; 100 replications of 24 h, and of 12 h for the noon case, no warm-up | `exit.count` 540 a day (300 + 240) and 300 to noon (JaamSim User Manual 2021-04, section 13.6) | M19 |
 | M/M/1+M (reneging) | Exponential arrivals, mean 1 min; one server, exponential service, mean 1 min; `patience` exponential, mean 2 min (θ = 0.5/min) | `reneged` 0.313035/min (P(abandon) 0.313035), `queue_length.mean` 0.626071, throughput 0.686965/min (Palm's model; Mandelbaum and Zeltyn 2005, sections 3 and 4.5–4.6) | M19 |
@@ -559,6 +581,11 @@ How the M4 benchmark files read the table (AKS-105, proposed default, owner to c
   `benchmarks/priority_mm1` (seed 1043; the stochastic defaults) as the table says, every row `three_se`.
   Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Operations Research 2(1), 1954): class k waits W0/((1 − σ(k−1))(1 − σk)), W0 = Σ λi E[Si²]/2 = 0.7 min with E[S²] = 2 min², σ1 = 0.3 and σ2 = 0.7, so 1 min and 10/3 min; each class's sink adds the 1 min service to its cycle time.
   The engine gave 119.49 ± 0.37 s, 258.44 ± 2.22 s, 138.9 ± 1.3 s, 0.6993 ± 0.0012 and 0.0049865 ± 0.0000093 per s.
+- **Item types** and **Set-ups** (#1164).
+  `benchmarks/item_types` (seed 1164) and `benchmarks/setup_sequence` (seed 1165), with the stochastic defaults, as the table says, every row `three_se`.
+  Item types: Cobham's formula as in "Priority, two classes", with E[S²] 0.5 and 8 min², so W0 = (0.3 × 0.5 + 0.2 × 8)/2 = 0.875 min, σ1 = 0.15 and σ2 = 0.55; the quick wait 0.875/0.85 min and the slow 0.875/(0.85 × 0.45) min.
+  Set-ups: the machine always has items waiting and the types are drawn independently, so the mean set-up is Σ p(i) p(j) s(i, j) over the pairs that differ: 1/8 × (6 + 8 + 2 + 10) + 1/16 × (12 + 4) = 4.25 min.
+  The time from c to b is given with b, that from b to c is c's `setup`, and that from c to a the `setup` of `types`, so the three places a time may stand are all used.
 - **Attribute routing** (#358).
   `benchmarks/attribute_routing` (seed 1044; the stochastic defaults) as the table says, every row `three_se`: an `empirical` kind of 1, 2, 2, 2 is 1 with probability 1/4, so the branch thins the Poisson stream into rates of 1/240 and 1/80 per s.
   The engine gave 0.0041465 ± 0.0000080 and 0.0124769 ± 0.0000126.

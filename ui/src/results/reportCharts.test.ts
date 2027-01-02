@@ -75,6 +75,13 @@ describe("the report's charts", () => {
     expect(mainMeasures({ ...lineSummary(), scenarios })).toEqual(["b.wait.mean"]);
   });
 
+  it("leave an item type's to its block's (issue 1164)", () => {
+    const wait = (mean: number) => ({ mean, half_width: 1, unit: "s", n: 30 });
+    const metrics = { "a.wait.mean": wait(60), "a.cake.wait.mean": wait(90) };
+    const scenarios = { base: { set: {}, metrics } };
+    expect(mainMeasures({ ...lineSummary(), scenarios })).toEqual(["a.wait.mean"]);
+  });
+
   it("lead with the longest wait", () => {
     expect(mainMeasures(stations(5))).toEqual(["s4.wait.mean"]);
     expect(mainMeasures({})).toEqual([]);

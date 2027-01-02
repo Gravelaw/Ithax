@@ -64,10 +64,10 @@ const UNITS: readonly string[] = [...TIME_UNITS, ...RATE_UNITS];
 
 /** The units a metric's limit is given in, or `null` for a plain number (spec 1 "Metric names"). */
 export function limitUnits(metric: string): readonly string[] | null {
-  const measure = metric.slice(metric.indexOf(".") + 1);
-  if (measure.endsWith(".within_target")) return null;
-  if (/^(wait|cycle_time)\./.test(measure)) return TIME_UNITS;
-  return /^(throughput|orders|discarded|reneged)$/.test(measure) ? RATE_UNITS : null;
+  if (metric.endsWith(".within_target")) return null;
+  // After the block's id, an item type's measure has the type's name too (issue 1164).
+  if (/\.(wait|cycle_time)\.(mean|p\d+|max)$/.test(metric)) return TIME_UNITS;
+  return /\.(throughput|orders|discarded|reneged)$/.test(metric) ? RATE_UNITS : null;
 }
 
 export const NEW_SEARCH: SearchDraft = {

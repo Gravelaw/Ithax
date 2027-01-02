@@ -2,7 +2,7 @@
  * The one walk over a component type's distribution slots (reviews of PR 402): a
  * distribution setting, a distribution field of an object setting (a failure's
  * `preventive` `duration`), and each entry of a named object whose values are
- * distributions (a source's `attributes`), each with its dimension from the service's
+ * distributions (a source's `attributes`) or hold some (a server's `types`), each with its dimension from the service's
  * catalogue. The Data screen's targets and the dimension test both walk through here, so
  * they cannot differ on which slots exist or what they take.
  */
@@ -36,15 +36,17 @@ export function distributionSlots(
       found.push({ path: [setting.name], setting });
     } else if (setting.kind === "object" && setting.many !== true) {
       if (params !== undefined && (!isObject(held) || held === null)) continue;
-      if (setting.values?.kind === "distribution") {
-        const names = params === undefined ? [`<${setting.values.name}>`] : Object.keys(held ?? {});
-        for (const name of names)
-          found.push({ path: [setting.name, name], setting: setting.values });
+      const { values } = setting;
+      const names = params === undefined ? [`<${values?.name}>`] : Object.keys(held ?? {});
+      for (const name of names) {
+        if (values === undefined) break;
+        const entry = isObject(held) ? { [name]: held[name] } : undefined;
+        for (const slot of distributionSlots([{ ...values, name }], entry))
+          found.push({ ...slot, path: [setting.name, ...slot.path] });
       }
-      for (const field of setting.fields ?? []) {
-        if (field.kind === "distribution")
-          found.push({ path: [setting.name, field.name], setting: field });
-      }
+      const inside = isObject(held) ? held : undefined;
+      for (const slot of distributionSlots(setting.fields ?? [], inside))
+        found.push({ ...slot, path: [setting.name, ...slot.path] });
     }
   }
   return found;

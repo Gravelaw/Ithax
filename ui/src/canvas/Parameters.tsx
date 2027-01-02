@@ -13,9 +13,10 @@ import { useId, useMemo, useState } from "react";
 import type { Issue, Model, Parameter } from "../api/types";
 import { PAGE, PageButtons, placeText, usePages } from "../components/pages";
 import { lock, useBusy, usePicked } from "./busy";
+import { CommitInput, FieldIssues } from "./CommitInput";
 import { issuesByParameter, parameterOf, parameters, readNumber, shown } from "./model";
 import { type EditPlan, editsWrite } from "./plans";
-import { CommitInput, type FieldActions, FieldIssues } from "./SettingFields";
+import type { FieldActions } from "./SettingFields";
 import { type Commit, type FieldName, GONE_WHY } from "./waiting";
 
 /** What the panel does to the model: a field's change waits its turn, a button's does not. */

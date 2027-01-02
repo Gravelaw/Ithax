@@ -5,7 +5,7 @@
 
 import { asWritten } from "../api/optionNames";
 import type { Estimate, Finding, Summary } from "../api/types";
-import { figures, isDetail, metricPhrase } from "./display";
+import { figures, isDetail, isOfItemType, metricPhrase } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
 import {
   bestSettingOf,
@@ -30,11 +30,14 @@ const LOSSES = [".discarded", ".reneged"];
 /** The share of what is finished from which more or fewer finished, or more lost, counts. */
 const NOTABLE = 0.01;
 
-const endsWith = (name: string, ends: readonly string[]) => ends.some((end) => name.endsWith(end));
+const hasEnd = (name: string, ends: readonly string[]) => ends.some((end) => name.endsWith(end));
+/** An item type's measure is a part of its block's, so it is not counted beside it (issue 1164). */
+const endsWith = (name: string, ends: readonly string[]) =>
+  !isOfItemType(name) && hasEnd(name, ends);
 
 const firstOf = (items: readonly Item[], ends: readonly string[]) =>
   ends
-    .map((end) => items.find(({ name }) => name.endsWith(end)))
+    .map((end) => items.find(({ name }) => endsWith(name, [end])))
     .find((item) => item !== undefined);
 
 /** Each option's estimates by metric. */
@@ -239,12 +242,12 @@ function rivalOf(summary: Summary, pair: Difference): Rival {
 function gains({ apart, more }: Rival, end: string, isLessBetter: boolean): Item[] {
   if (end === ".throughput") return more === undefined ? [] : [more];
   return apart.filter(
-    ({ name, estimate }) => name.endsWith(end) && (estimate.mean ?? 0) < 0 === isLessBetter,
+    ({ name, estimate }) => endsWith(name, [end]) && (estimate.mean ?? 0) < 0 === isLessBetter,
   );
 }
 
 const losesOn = ({ apart }: Rival, end: string) =>
-  apart.some(({ name, estimate }) => name.endsWith(end) && (estimate.mean ?? 0) > 0);
+  apart.some(({ name, estimate }) => endsWith(name, [end]) && (estimate.mean ?? 0) > 0);
 
 const SLOWER = ["is slower elsewhere", "are slower elsewhere"] as const;
 
@@ -333,7 +336,7 @@ function amongMany(
     const named = `Option ${id} `;
     const isOfBest = change.startsWith(named) && !change.startsWith(`${named}and `);
     const said = isOfBest ? `Against option ${base}, it ${change.slice(named.length)}` : change;
-    const exits = [...(estimates.get(base)?.keys() ?? [])].filter((each) => each.endsWith(end));
+    const exits = [...(estimates.get(base)?.keys() ?? [])].filter((each) => endsWith(each, [end]));
     const isWhole = end === ".throughput" && exits.length > 1;
     const measure = isWhole ? "the items finished at all exits together" : metricPhrase(name);
     // Of all the exits the totals are compared, not each exit alone.
@@ -362,14 +365,14 @@ function amongMany(
   // Else none does better: said of a measure on which one is known to do worse.
   const now = estimatesOf(summary, base);
   const worse = JUDGED.flatMap(([end]) =>
-    [...now.keys()].filter((name) => name.endsWith(end)),
+    [...now.keys()].filter((name) => endsWith(name, [end])),
   ).find((name) => rivals.some(({ apart }) => apart.some((item) => item.name === name)));
   const value = worse === undefined ? undefined : now.get(worse);
   // More finished at one exit and as many at all of them is no gain, but no less there either.
   const isMore = ({ apart }: Rival) =>
     apart.some(
       ({ name, estimate }) =>
-        name === worse && name.endsWith(FINISHED[0] ?? "") && (estimate.mean ?? 0) > 0,
+        name === worse && endsWith(name, FINISHED) && (estimate.mean ?? 0) > 0,
     );
   if (worse === undefined || value === undefined || rivals.some(isMore)) {
     return harmed === "" ? null : onTheWhole;
@@ -424,7 +427,8 @@ function changeOf(
   const other =
     chosen ??
     firstOf(apart, STATION) ??
-    apart.find(({ name }) => !endsWith(name, [...SHARES, ...LOSSES, ...FINISHED]));
+    apart.find(({ name }) => !hasEnd(name, [...SHARES, ...LOSSES, ...FINISHED])) ??
+    apart.find(({ name }) => isOfItemType(name));
   const overall = wholeText(option, main, separate, little);
   if (other === undefined) {
     return main.length > 0

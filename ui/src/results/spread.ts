@@ -1,7 +1,7 @@
 /** What "Waits and times in the system" shows (issue 819): how far each wait and each time in the
  * system spreads, from the run's percentiles. */
 import type { Estimate } from "../api/types";
-import { UNDEFINED } from "./display";
+import { ownerWords, UNDEFINED } from "./display";
 import type { Units } from "./measureUnits";
 import type { Scenario } from "./summary";
 
@@ -49,7 +49,7 @@ export function spreadOf(
         const each = `${block}.${measure}.${key}`;
         return cellText(each, metrics.get(each), units);
       });
-      const what = `${block}: ${WHAT[measure as keyof typeof WHAT]}`;
+      const what = `${ownerWords(block)}: ${WHAT[measure as keyof typeof WHAT]}`;
       found.set(what, [...(found.get(what) ?? []), { what, scenario: scenario.id, cells }]);
     }
   }

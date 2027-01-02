@@ -18,6 +18,9 @@ Rule groups, one function each, each returning ``list[Issue]``:
 - ``setting_issues``: E124 (a ``pool`` or ``target`` that names an unknown component or
   one of the wrong type), E125 (more than one ``schedule`` or ``failure`` on one target),
   and the keys of a branch's ``weights`` against its ``routes`` (E121, E122).
+- ``item_type_issues``: the item types of a server or a sink (spec 2 "Item types"): none or
+  two with one number (E123), a name that is no identifier (E111), a set-up time after what is
+  not another type (E121).
 - ``connection_issues``: E130 (unknown component or port), E131 (output port not
   connected), E132 (output port connected more than once) and E161 (a branch route that
   is not in ``routes``), spec 1 "Components and ports".
@@ -81,6 +84,7 @@ from ithax.model.validation.experiments import (
     experiment_issues,
     metric_issues,
 )
+from ithax.model.validation.item_types import item_type_issues
 from ithax.model.validation.passes import APPLIED, PASSES, Pass
 from ithax.model.validation.program import (
     bound_issues,
@@ -143,6 +147,7 @@ __all__ = [
     "failure_capacity_issues",
     "flow_rates",
     "identifier_issues",
+    "item_type_issues",
     "load_issues",
     "locking_pool_issues",
     "meaning_pass",
