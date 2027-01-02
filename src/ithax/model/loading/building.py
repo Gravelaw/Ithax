@@ -109,7 +109,6 @@ from ithax.model.validation import InstalledEngine, engine_issues
 from ithax.model.validation._common import _words
 from ithax.strict_json import floats_exactly, is_finite_real, is_number
 
-#: Each node with a list of arguments, and whether a count of them fits (#348).
 #: Ids a goal may not take: the first objective's, and the plan's key in each point of the
 #: front (review of PR #377).
 RESERVED_GOAL_IDS = ("objective", "variables")

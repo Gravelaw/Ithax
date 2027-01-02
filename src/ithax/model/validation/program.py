@@ -3,10 +3,12 @@ W520 (numbers too far apart for the solver)."""
 
 from __future__ import annotations
 
+import itertools
 import sys
 from collections.abc import Iterator, Mapping
 from fractions import Fraction
 
+from ithax.model.formula_values import no_value
 from ithax.model.indexed import (
     CoefficientTooLarge,
     bound_of,
@@ -90,8 +92,40 @@ def program_issues(model: Model) -> list[Issue]:
     issues += _expression_variable_issues(declared, known)
     issues += _one_member_issues(declared, known)
     issues += _trade_off_sum_issues(program)
+    issues += _valueless_issues(declared, program)
     issues += _scenario_issues(model)
     return issues
+
+
+def _valueless_issues(declared: IndexedProgram, program: LinearProgram) -> list[Issue]:
+    """E123 (#853) at each expression with a part that has no value whatever is decided, as a
+    division by a table's 0 or the logarithm of a parameter of 0: once for each declared limit."""
+    return [
+        _issue(
+            "E123",
+            (*at, "expression"),
+            f"The 'expression' of {owner} {why}, so it has no value.",
+            "Correct the number, the parameter or the table that the expression reads there.",
+        )
+        for at, owner, why in _valueless(declared, program)
+    ]
+
+
+def _valueless(
+    declared: IndexedProgram, program: LinearProgram
+) -> Iterator[tuple[tuple[Segment, ...], str, str]]:
+    """The place, the owner and the reason of each declared expression with no value."""
+    if program.objective.expression is not None and (why := no_value(program.objective.expression)):
+        yield ("objective",), "the objective", why
+    written = iter(program.constraints)
+    for number, item in enumerate(declared.constraints):
+        made = list(
+            itertools.islice(written, sum(1 for _ in combinations(declared.sets, item.over)))
+        )
+        for limit in made if item.expression is not None else ():
+            if limit.expression is not None and (why := no_value(limit.expression)):
+                yield ("constraints", number), f"constraint {_quote(limit.id)}", why
+                break
 
 
 def _scenario_issues(model: Model) -> list[Issue]:
@@ -117,7 +151,10 @@ def _scenario_problem(model: Model, scenario: Scenario) -> str:
         declared = scenario_declared(model, scenario)
         crossed = next(_crossed_bounds(declared), None)
         if crossed is None:
-            too_large = _trade_off_sums(expand(declared))
+            program = expand(declared)
+            for _, owner, why in _valueless(declared, program):
+                return f"the 'expression' of {owner} {why}, so it has no value"
+            too_large = _trade_off_sums(program)
             return (
                 f"the coefficients of {_words(too_large, last='and')} in the objective and the "
                 "trade-off's goals add up to a number too large"

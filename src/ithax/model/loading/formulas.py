@@ -3,6 +3,7 @@ read tables, parameters and indexed variables, and sum over sets (format 0.23; #
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -15,8 +16,14 @@ from ithax.strict_json import is_number
 if TYPE_CHECKING:
     from ithax.model.loading.building import _Builder
 
-__all__ = ["read_expression"]
+__all__ = ["MAX_PARTS", "read_expression"]
 
+#: The most numbers, variables and operations one formula may come to once its sums are written
+#: out, in all the limits that a ``for`` makes of it: a line may sum over several sets at once,
+#: and the work and the memory grow with their product.
+MAX_PARTS = 500_000
+
+#: Each node with a list of arguments, and whether a count of them fits (#348).
 _ARITY: dict[str, Callable[[int], bool]] = {
     "sum": lambda count: count >= 1,
     "product": lambda count: count >= 1,
@@ -38,7 +45,31 @@ def read_expression(
     has issues, which the caller counts."""
     if "expression" not in holder:
         return None
-    return _Reader(builder, owner, index).node(holder["expression"], (*at, "expression"), bound)
+    place = (*at, "expression")
+    found = _Reader(builder, owner, index).node(holder["expression"], place, bound)
+    if found is None or bound is None or "sum_over" not in _kinds(found):
+        return found
+    parts = math.prod(len(index.sets[name]) for name in bound) * _parts(found, index.sets)
+    if parts <= MAX_PARTS:
+        return found
+    builder.issue(
+        "E178",
+        place,
+        f"The 'expression' of {owner} comes to {parts:,} numbers, variables and operations once "
+        f"its sums are written out, more than the {MAX_PARTS:,} that a formula may have.",
+        "Sum over fewer sets at once, or over sets with fewer members.",
+    )
+    return None
+
+
+def _kinds(node: Expression) -> set[str]:
+    return {node.kind}.union(*map(_kinds, node.args))
+
+
+def _parts(node: Expression, sets: Mapping[str, tuple[str, ...]]) -> int:
+    """How many nodes ``node`` has once its sums are written out."""
+    times = math.prod(len(sets[name]) for name in node.sets or ()) if node.kind == "sum_over" else 1
+    return 1 + times * sum(_parts(item, sets) for item in node.args)
 
 
 class _Reader:
@@ -154,7 +185,11 @@ class _Reader:
         return Expression("variable", name=name, sets=sets or None)
 
     def chosen(
-        self, what: str, over: Sequence[str], at: Segments, bound: tuple[str, ...] | None
+        self,
+        what: str,
+        over: Sequence[str],
+        at: Segments,
+        bound: tuple[str, ...] | None,
     ) -> bool:
         """Whether each set of ``over`` has a member here; E178 for the first that has none."""
         free = [name for name in over if bound is not None and name not in bound]
@@ -168,7 +203,9 @@ class _Reader:
             at,
             f"{self.start} reads {what} over the set {quoted(free[0])}, which {named}, so no "
             "member of it is chosen.",
-            f'Sum over it: {{"sum_over": {{"sets": ["{free[0]}"], "of": ...}}}}.',
+            f"Read a table over other sets here, or repeat the limit for each of {quoted(free[0])}."
+            if at[-1] == 1 and "power" in at[-2:]  # an exponent is no sum
+            else f'Sum over it: {{"sum_over": {{"sets": ["{free[0]}"], "of": ...}}}}.',
         )
         return False
 

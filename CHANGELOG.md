@@ -123,6 +123,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Fixed
 
+- A nonlinear plan with a ratio whose divisor may be 0, such as `y / x >= 2`, was called impossible,
+  and one whose best plan lies where a root ends could be called best when another was better. A
+  formula that divides by a table's 0 is now told before the run (#853).
 - A plan with a root or a logarithm of something that is negative in part of its range is solved over
   the rest, and a goal with no end is no longer given a made-up best value (#853).
 - With three options or more, the headline of Results names the best of them and those that cannot be

@@ -334,6 +334,8 @@ From format 0.23 (#853) a node may also be:
 
 A set has a member where the constraint's `for` or a `sum_over` around the node names it.
 A variable or a table over a set that has none, a `sum_over` of a set that has one already, or an `index` that does not fit is E178; a set or a table that does not exist is E176, a variable with an `index` that does not exist E175, and a parameter E150 or E152.
+A formula that comes to more than 500,000 numbers, variables and operations once its sums are written out, in all the limits that the `for` makes of it, is E178.
+A part with no variable in it that has no value, as a division by a table's 0 or the logarithm of a parameter of 0, is E123 at the `expression`, in any format, and at a scenario's `set` when only its values make it so.
 In an older file these nodes are E100, with a hint to set `format_version` to `"0.23"`.
 A constraint with a `for` repeats an expression with none of these in each constraint it declares; one that names a single member's variable, where its own member's may be meant, is W521.
 A node of no known form, a wrong number of arguments or an exponent that is not a number is E520 at the node (at its `variable` when that is not text); a variable that does not exist is E175 at the node's `variable`; a number is read as any coefficient (E123).

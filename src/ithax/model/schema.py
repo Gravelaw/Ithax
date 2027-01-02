@@ -581,8 +581,15 @@ def _search_objective(document: Mapping[str, Any]) -> list[_Problem]:
 
 
 def _formula_places(document: Mapping[str, Any]) -> list[list[Segment]]:
-    """Where an expression reads a parameter, a table or an ``index``, or sums over sets (#853)."""
+    """Where an expression reads a parameter, a table or an ``index``, or sums over sets, or names
+    a variable over sets for the members fixed there (#853)."""
     added = ({"$param"}, {"$table"}, {"sum_over"}, {"variable", "index"})
+    variables = document.get("variables")
+    indexed = [
+        item.get("id")
+        for item in (variables if isinstance(variables, list) else ())
+        if isinstance(item, dict) and item.get("over")
+    ]
     stack: list[tuple[list[Segment], object]] = [
         ([*at, "expression"], holder["expression"])
         for at, holder in _holders(document)
@@ -592,7 +599,7 @@ def _formula_places(document: Mapping[str, Any]) -> list[list[Segment]]:
     while stack:  # bound: the values of a finite JSON document
         at, value = stack.pop()
         if isinstance(value, dict):
-            if set(value) in added:
+            if set(value) in added or (set(value) == {"variable"} and value["variable"] in indexed):
                 places.append(at)
             else:
                 stack += [([*at, key], item) for key, item in value.items()]

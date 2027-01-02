@@ -162,9 +162,55 @@ def test_one_member_under_a_for_warns() -> None:
 
 
 def test_an_older_file_has_none_of_them() -> None:
-    for node in (over(["parts"], W), {"exp": {"$table": "least"}}, {"sum": [{"$param": "rate"}]}):
+    for node in (
+        over(["parts"], W),
+        {"exp": {"$table": "least"}},
+        {"sum": [{"$param": "rate"}]},
+        {"exp": W},
+    ):
         document = plan(limit=node)
         document["format_version"] = "0.22"
         issues = load_document(copy.deepcopy(document)).issues
         assert [issue.code for issue in issues] == ["E100"]
         assert issues[0].path.startswith(EXPRESSION)
+
+
+@pytest.mark.parametrize(
+    ("node", "why"),
+    [
+        (over(["parts"], {"divide": [W, {"$table": "pull"}]}), "divides by 0"),
+        ({"log": {"$param": "rate"}}, "takes the logarithm of 0, which is not above 0"),
+        ({"sqrt": {"sum": [{"$param": "rate"}, -4]}}, "takes the square root of -4"),
+        ({"power": [{"$param": "rate"}, -1]}, "raises 0 to a power below 0"),
+        ({"power": [{"product": [-1, 2]}, 0.5]}, "raises -2, which is below 0, to the power 0.5"),
+        ({"exp": {"divide": [1000, {"abs": -1}]}}, "has a part whose number is too large"),
+    ],
+)
+def test_a_part_with_no_value_is_told_before_a_run(node: object, why: str) -> None:
+    document = plan(limit={"sum": [{"variable": "size"}, node]})
+    document["parameters"]["rate"]["value"] = 0
+    document["tables"]["pull"]["values"]["wax"] = 0
+    (issue,) = load_document(document).issues
+    assert (issue.code, issue.path) == ("E123", EXPRESSION)
+    assert issue.message.startswith(f"The 'expression' of constraint 'c[a]' {why}")
+
+
+def test_a_scenario_that_leaves_a_part_without_a_value_is_told() -> None:
+    document = plan({"divide": [{"variable": "size"}, {"$param": "rate"}]})
+    document["scenarios"] = [{"id": "none", "set": {"rate": 0}}]
+    (issue,) = load_document(document).issues
+    assert (issue.code, issue.path) == ("E123", "/scenarios/0/set")
+    assert "the 'expression' of the objective divides by 0" in issue.message
+
+
+def test_a_formula_that_grows_too_large_is_refused_before_it_is_written_out() -> None:
+    document = plan(limit=over(["s", "t", "u"], 1))
+    document["sets"] |= {name: [f"{name}{n}" for n in range(100)] for name in "stu"}
+    (issue,) = load_document(document).issues
+    assert (issue.code, issue.path) == ("E178", EXPRESSION)
+    assert "comes to 2,000,002 numbers" in issue.message
+
+
+def test_an_exponent_over_a_set_is_not_told_to_be_a_sum() -> None:
+    (issue,) = load_document(plan(limit={"power": [2, {"$table": "pull"}]})).issues
+    assert issue.code == "E178" and "sum_over" not in issue.hint

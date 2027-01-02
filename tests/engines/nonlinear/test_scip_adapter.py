@@ -282,6 +282,7 @@ def one_row(expression: Any, op: str, rhs: float, kind: str = "continuous") -> d
 
 
 X = {"variable": "x"}
+Y = {"variable": "y"}
 AT_LEAST_4 = one_row({"sum": [{"product": [2.0, X]}]}, ">=", 4.0)
 
 
@@ -469,3 +470,98 @@ def test_a_plan_not_proved_best_may_be_better_than_it_says() -> None:
     assert not _sound(given, {**answer(2.0, "timelimit"), "objective": 1.5})
     assert not _sound(given, {**answer(2.0), "objective": 2.5})
     assert _sound(given, {**answer(2.0), "objective": None})
+
+
+@pytest.mark.parametrize(
+    ("goal", "limits", "best"),
+    [
+        # 2 - 1.1 - 0.9 is a little below 0 in floats, and the best plan is there.
+        (
+            {
+                "sum": [
+                    {
+                        "product": [
+                            2,
+                            {"sqrt": {"sum": [2, {"product": [-1.1, X]}, {"product": [-0.9, Y]}]}},
+                        ]
+                    },
+                    {"product": [-1, X]},
+                    {"product": [-1, Y]},
+                ]
+            },
+            [{"id": "row", "linear": {"x": 1}, "op": "<=", "rhs": 1}],
+            -2.0,
+        ),
+        # The entropy of a mix is 0 where one part is all of it.
+        (
+            {
+                "sum": [
+                    {"product": [X, {"log": X}]},
+                    {"product": [Y, {"log": Y}]},
+                    {"product": [30, X]},
+                ]
+            },
+            [{"id": "row", "linear": {"x": 1, "y": 1}, "op": "==", "rhs": 1}],
+            0.0,
+        ),
+        (
+            X,
+            [
+                {"id": "row", "linear": {"x": 1, "y": 1}, "op": "==", "rhs": 1},
+                {
+                    "id": "mixed",
+                    "expression": {
+                        "product": [
+                            -1,
+                            {"sum": [{"product": [X, {"log": X}]}, {"product": [Y, {"log": Y}]}]},
+                        ]
+                    },
+                    "op": ">=",
+                    "rhs": 0,
+                },
+            ],
+            0.0,
+        ),
+    ],
+)
+def test_a_best_plan_at_the_end_of_a_root_or_a_logarithm_is_kept(
+    goal: Any, limits: list[Any], best: float, tmp_path: Path
+) -> None:
+    document = {
+        "format_version": "0.5",
+        "meta": {"name": "At the end"},
+        "domain": "optimization",
+        "variables": [
+            {"id": name, "type": "continuous", "lower": 0, "upper": 1} for name in ("x", "y")
+        ],
+        "objective": {"sense": "minimize", "expression": goal},
+        "constraints": limits,
+    }
+    solution = solved(document, tmp_path)
+    assert solution["status"] == "optimal"
+    assert solution["objective"] == pytest.approx(best, abs=1e-5)
+    assert all(item["slack"] is not None for item in solution["constraints"].values())
+
+
+def test_a_ratio_is_kept_where_its_divisor_may_be_0(tmp_path: Path) -> None:
+    """SCIP calls y / x >= 2 impossible from 0 to 1, where x = 0.5 and y = 1 meet it."""
+    document: dict[str, Any] = {
+        "format_version": "0.5",
+        "meta": {"name": "Ratio"},
+        "domain": "optimization",
+        "variables": [
+            {"id": name, "type": "continuous", "lower": 0, "upper": 1} for name in ("x", "y")
+        ],
+        "objective": {"sense": "maximize", "linear": {"x": 1}},
+        "constraints": [{"id": "ratio", "expression": {"divide": [Y, X]}, "op": ">=", "rhs": 2}],
+    }
+    assert solved(document, tmp_path)["objective"] == pytest.approx(0.5)
+    document["constraints"][0] = {
+        "id": "ratio",
+        "expression": {"product": [Y, {"power": [X, -2]}]},
+        "op": ">=",
+        "rhs": 4,
+    }
+    assert solved(document, tmp_path)["objective"] == pytest.approx(0.5)
+    document["constraints"].append({"id": "much", "linear": {"x": 1}, "op": ">=", "rhs": 3})
+    assert solved(document, tmp_path)["status"] == "infeasible"
