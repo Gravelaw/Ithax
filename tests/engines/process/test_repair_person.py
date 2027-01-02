@@ -1,6 +1,7 @@
 """A repair that needs a person of a pool (spec 2 "Repair by a person"; #922), and the order in
 which failed units are repaired (#1167), with constant times worked out by hand."""
 
+import math
 from itertools import pairwise
 from typing import Any
 
@@ -232,3 +233,95 @@ def test_of_free_units_the_one_that_failed_first_is_repaired(make_context: Conte
     till.receive(Item(31.0, 31.0))
     context.env.run(until=60.0)
     assert left.times == [41.0]
+
+
+def test_without_a_person_a_unit_with_an_item_is_repaired_first(
+    make_context: ContextMaker,
+) -> None:
+    """The free unit fails at 1 and the item's at 2; a repair at 5 lets it go on for 8 s."""
+    till, context, left = station_of_two(make_context)
+    till.receive(Item(0.0, 0.0))
+    context.env.run(until=1.0)
+    till.fail()
+    context.env.run(until=2.0)
+    till.fail()
+    context.env.run(until=5.0)
+    till.repair()
+    context.env.run(until=30.0)
+    assert left.times == [13.0]
+
+
+def test_the_mechanic_returns_the_unit_repaired(make_model: ModelMaker) -> None:
+    """Both units of a fail at 12, the free one first: it is repaired by 17, and the item's by
+    22, for the 6 min it has left."""
+    found = run(
+        make_model,
+        *(once("a", 8), station("a", capacity=2)),
+        fails("a", 12, 5, per_unit=True),
+        length="30 min",
+    )
+    assert minutes(found, "a") == pytest.approx(28 - 8)
+
+
+def test_a_finished_item_does_not_lend_its_person(make_model: ModelMaker) -> None:
+    """The second item of a is done at 20 and leaves with its mechanic at 30, when b has room.
+    a fails at 25, and is repaired only from 30."""
+    two = {"interarrival": constant("10 min"), "first_arrival": "0 min", "max_items": 2}
+    found = run(
+        make_model,
+        *(block("to_a_b", "source", **two), station("a", pool="mechanic")),
+        *(station("b", "20 min", queue_capacity=0), fails("a", 25, 5)),
+        length="40 min",
+    )
+    assert found["a_jam.wait.max"] == pytest.approx(5 * 60)
+
+
+@pytest.mark.parametrize(("warmup", "counted"), [("5 min", 8 * 60.0), ("12 min", math.nan)])
+def test_a_wait_counts_when_the_person_comes_after_warm_up(
+    make_model: ModelMaker, warmup: str, counted: float
+) -> None:
+    """a fails at 2 and the mechanic comes at 10."""
+    found = run(
+        make_model,
+        *(once("t", 0), station("t", pool="mechanic")),
+        *(once("a", 0), station("a"), fails("a", 2, 5)),
+        warmup=warmup,
+        length="16 min",
+    )
+    assert found["a_jam.wait.mean"] == pytest.approx(counted, nan_ok=True)
+
+
+def test_an_item_that_gets_a_person_of_its_own_during_the_repair(make_model: ModelMaker) -> None:
+    """t has both mechanics until 10. a's item waits for one from 1, and the repair of a, from
+    2, goes first. Both come at 10: the repair ends at 15, and the service has 2 min until the
+    next failure, which its mechanic repairs, and 1 min from 22."""
+    found = run(
+        make_model,
+        block("mechanic", "resource_pool", capacity=2),
+        *(once("t", 0), station("t", pools={"mechanic": 2})),
+        *(once("a", 1), station("a", "3 min", pool="mechanic")),
+        fails("a", 2, 5, repair_first=True),
+        length="24 min",
+    )
+    assert minutes(found, "a") == pytest.approx(23 - 1)
+
+
+@pytest.mark.parametrize("more", [{}, {"van": 1}])
+@pytest.mark.parametrize(("first", "wait"), [(True, 0.0), (False, 18.0)])
+def test_a_repair_that_goes_first_passes_an_item_that_needs_more(
+    make_model: ModelMaker, more: dict[str, int], first: bool, wait: float
+) -> None:
+    """t has one of two mechanics until 10; u's item, from 1, needs both, and has them to 20.
+    a fails at 2, when one is free."""
+    found = run(
+        make_model,
+        *(
+            block("mechanic", "resource_pool", capacity=2),
+            block("van", "resource_pool", capacity=1),
+        ),
+        *(once("t", 0), station("t", pool="mechanic")),
+        *(once("u", 1), station("u", pools={"mechanic": 2} | more)),
+        *(once("a", 50), station("a"), fails("a", 2, 50, repair_first=first)),
+        length="40 min",
+    )
+    assert found["a_jam.wait.max"] == pytest.approx(wait * 60)

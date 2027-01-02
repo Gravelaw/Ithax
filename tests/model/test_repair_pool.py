@@ -111,6 +111,7 @@ def test_two_machines_whose_items_have_each_other_s_repairer() -> None:
         ({"speed": 0.5}, False),
         ({"speed": 0}, True),
         ({"speed": 0.5, "preventive": {"age": "2 h", "duration": times("1 h")}}, True),
+        ({"speed": 0.5, "stop_at_failed": 1}, True),  # it takes nobody until the repair
     ],
 )
 def test_a_machine_that_only_slows_goes_on(more: Block, stuck: bool) -> None:
@@ -124,8 +125,31 @@ def test_another_unit_that_works_still_makes_room() -> None:
     first, last = station("a", pools={"crew": 1}), station("b", capacity=2, queue_capacity=0)
     assert locks(first, last, fails("b"), ways=("a b",), crew=1) == []
     assert locks(first, last, fails("b", per_unit=True), ways=("a b",), crew=1) == ["b_jam"]
+    assert locks(first, last, fails("b", stop_at_failed=1), ways=("a b",), crew=1) == ["b_jam"]
     asks = station("b", capacity=2, queue_capacity=0, pools={"crew": 1})
     assert locks(first, asks, fails("b"), ways=("a b",), crew=1) == ["b_jam"]
+
+
+def test_a_shift_whose_crew_stays_has_no_other_unit() -> None:
+    """One of two units is on shift: with the other failed nobody is served, if the crew stays."""
+    first, last = station("a", pools={"crew": 1}), station("b", capacity=2, queue_capacity=0)
+    day = {"start": "0 h", "end": "24 h", "capacity": 1}
+    rota = {"id": "rota", "type": "schedule", "params": {"target": "b", "shifts": [day]}}
+    for crew, stuck in (("moves", []), ("stays", ["b_jam"])):
+        failure = fails("b", crew=crew)
+        assert locks(first, last, failure, rota, ways=("a b",), crew=1) == stuck
+
+
+def test_repairs_need_no_person_each() -> None:
+    """A repair ends and its person is free again: one more than the items can have is enough."""
+    first, last = station("a", pools={"crew": 1}), station("b", capacity=2, queue_capacity=0)
+    assert locks(first, last, fails("b", per_unit=True), ways=("a b",), crew=2) == []
+    other = (station("c"), fails("c"))
+    assert locks(first, station("b", queue_capacity=0), fails("b"), *other, **PAIR) == []
+
+
+#: Two ways, and two people.
+PAIR: dict[str, Any] = {"ways": ("a b", "c"), "crew": 2}
 
 
 def test_a_person_that_items_keep_over_the_steps() -> None:

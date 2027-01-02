@@ -402,10 +402,11 @@ Badges and chips sit inside the block's bounding box or just above it so they ar
 | --- | --- | --- | --- | --- |
 | Flow connection | Solid 2.5 px, right-angled with rounded corners | `edge` | Arrowhead at the input | None |
 | `resource_pool` reference (from a server's `pool`) | Long dashes, 1.5 px | `cat-resource` | Small round dot on the target, no arrowhead | Chip with the people icon: "staffs" |
+| `resource_pool` reference (from a failure's `repair_pool`, #922) | Long dashes, 1.5 px | `cat-resource` | Small round dot on the target, no arrowhead | Chip with the people icon: "repairs" |
 | `schedule` reference (`target`) | Dots, 1.5 px | `cat-resource` | Round dot, no arrowhead | Chip with the calendar icon: "sets hours" |
 | `failure` reference (`target`) | Dash-dot, 1.5 px | `cat-resource` | Round dot, no arrowhead | Chip with the wrench icon: "breaks down" |
 
-Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a connection: it cannot be selected or deleted on the canvas, and it changes only when the setting changes in the side panel. The three reference lines differ by pattern, icon and word, so they read in greyscale (owner review choice 3). Giving each its own colour is left for later if needed.
+Hover: 3 px. Selected flow connection: 3 px `accent`. A reference line is not a connection: it cannot be selected or deleted on the canvas, and it changes only when the setting changes in the side panel. The lines of a pool, a schedule and a failure differ by pattern, icon and word; the two of a pool by their word and the block they end at, so they read in greyscale (owner review choice 3). Giving each its own colour is left for later if needed.
 
 ## Notation styles
 

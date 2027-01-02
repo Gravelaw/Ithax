@@ -389,7 +389,7 @@ Rules that apply across blocks:
   A unit that waits for its repair is down as one in repair is, and one slowed by `speed` stays slowed; a `preventive` stop waits for a person too, and its `duration` begins when one comes.
   Repairs wait in the pool's line with the items, first come first served; with `repair_first` `true` they go before the items that wait, in the order in which they came, and never interrupt what a person is doing.
   Where the item in service on the failed unit has a unit of the pool, by the server's `pool` or `pools` or kept from an earlier step, that person does the repair at once: nobody else could be sure to come.
-  So does the one that comes for an item waiting on a failed unit; its service begins after the repair.
+  So does one that an item waiting there for another pool has kept, and the one that comes for an item waiting on a failed unit; its service begins after the repair.
   A finished item does not lend its person, as it can leave before the repair ends.
   The wait of a repair is reported ("Statistic definitions"); without `repair_pool` a repair begins at the failure and no result changes.
 - **Ranges.** A server's, queue's or pool's `capacity`, a batch's `size`, a store's `order_quantity` and `order_up_to` and a source's `max_items` are at least 1, since a smaller value never passes an item; a `queue_capacity`, a store's `initial` and `reorder_point`, and a shift's `capacity` are at least 0; each weight is at least 0 and at least one is above 0; `first_arrival` and a shift's `start` are at least 0 s; `timeout`, `period` and a store's `review_period` are above 0 s; a branch has at least one route; a shift's `end` is after its `start` and no later than `period`.

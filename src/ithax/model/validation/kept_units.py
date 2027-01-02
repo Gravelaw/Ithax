@@ -162,9 +162,9 @@ class _Repair:
     """How a server is repaired by a person of ``pool`` (#922)."""
 
     pool: str
-    #: Each unit fails by itself: as many repairs at once as the server has units.
-    each: bool
-    #: A failed unit serves nobody until its repair; one that only slows still serves.
+    #: The server takes nobody once all the units that can fail have: its place is held.
+    shuts: bool
+    #: A failed unit holds its item until the repair; one that only slows still serves it.
     stops: bool
 
 
@@ -180,13 +180,6 @@ class _Read:
     refuses: bool
     repair: _Repair | None
 
-    @property
-    def repairs(self) -> Fraction:
-        """The most repairs at once."""
-        if self.repair is None:
-            return Fraction(0)
-        return (self.serves or Fraction(1)) if self.repair.each else Fraction(1)
-
 
 def _repairs(model: Model, graph: _Graph, case: _Case) -> dict[str, _Repair]:
     """By server, how a person repairs it."""
@@ -195,11 +188,22 @@ def _repairs(model: Model, graph: _Graph, case: _Case) -> dict[str, _Repair]:
         pool = block.settings.get("repair_pool")
         if block.type != "failure" or not isinstance(pool, str):
             continue
-        slowed = block.settings.get("speed")
+        server = graph.by_id.get(str(block.settings["target"]))
+        if server is None or server.type != "server":
+            continue  # E124
+        slowed, stop_at = block.settings.get("speed"), block.settings.get("stop_at_failed")
         speed = None if slowed is None else _exact(model, _scalar(slowed), "number", case, None)
         stops = not speed or "preventive" in block.settings
-        each = block.settings.get("per_unit") is True
-        found[str(block.settings["target"])] = _Repair(pool, each, stops)
+        units = _exact(model, _scalar(server.settings["capacity"]), "integer", case, None)
+        down = units if block.settings.get("per_unit") is True else Fraction(1)
+        # With ``crew`` ``stays`` a failed unit is one less for the shift, and not for the server.
+        stays = block.settings.get("crew") == "stays"
+        last = _most_units(model, graph, server, case) if stays else units
+        limit = None if stop_at is None else _exact(model, _scalar(stop_at), "integer", case, None)
+        shuts = down is not None and (
+            (stops and last is not None and down >= last) or (limit is not None and down >= limit)
+        )
+        found[server.id] = _Repair(pool, shuts, stops)
     return found
 
 
@@ -258,10 +262,9 @@ class _Ways:
     given_back: set[tuple[str, str]] = field(default_factory=set)
     #: What is held while something else is waited for: the thing waited for, and where.
     waits: dict[_Held, dict[str, str]] = field(default_factory=dict)
-    #: By server, what is held while a failed unit of it waits for the person who repairs it.
+    #: By server, what is held while its repair waits for a person of the pool in ``repairs``.
     stopped: dict[str, list[str]] = field(default_factory=dict)
-    #: The waits of ``waits`` that are a repair's: what is held, what is waited for, and where.
-    by_repair: set[tuple[str, str, str]] = field(default_factory=set)
+    repairs: dict[str, str] = field(default_factory=dict)
     #: The most units of each pool that one item has in each block: waiting, and served.
     waiting: dict[tuple[str, str], Fraction] = field(default_factory=dict)
     served: dict[tuple[str, str], Fraction] = field(default_factory=dict)
@@ -347,18 +350,15 @@ def _stopped(
     can serve without such a person, and the units that an item in service has. An item that has
     such a person lets them do the repair (spec 2 "Repair by a person")."""
     repair = read.repair
-    if repair is None or not repair.stops:
+    if repair is None:
         return
+    ways.repairs[server] = repair.pool
     held = ways.stopped.setdefault(server, [])
     has = {*kept, *asked}
-    if repair.pool not in has:
+    if repair.stops and repair.pool not in has:
         held += sorted(has - {*held})
-    if server not in held and (repair.each or read.serves == 1 or repair.pool in asked):
+    if server not in held and (repair.shuts or (repair.stops and repair.pool in asked)):
         held.append(server)
-    for each in held:
-        if repair.pool not in ways.waits.get(each, {}):
-            ways.wait((each,), repair.pool, server)
-            ways.by_repair.add((each, repair.pool, server))
 
 
 def _units(kept: Mapping[str, _Units], pool: str) -> Fraction:
@@ -366,9 +366,11 @@ def _units(kept: Mapping[str, _Units], pool: str) -> Fraction:
 
 
 def _never_short(
-    model: Model, graph: _Graph, ways: _Ways, read: Mapping[str, _Read], case: _Case
+    model: Model, graph: _Graph, ways: _Ways, read: Mapping[str, _Read], case: _Case, more: int
 ) -> set[str]:
-    """The pools with units for every item that the model has room for: nobody waits for them."""
+    """The pools with units for every item that the model has room for, and ``more`` units:
+    nobody waits for them for ever. Repairs do not count, as each ends and gives its person
+    back."""
     had: dict[str, Fraction] = {}
     endless: set[str] = set()
     for most, is_served in ((ways.served, True), (ways.waiting, False)):
@@ -380,29 +382,36 @@ def _never_short(
                 endless.add(pool)
             else:
                 had[pool] = had.get(pool, Fraction(0)) + places * units
-    for each in read.values():
-        if each.repair is not None:
-            had[each.repair.pool] = had.get(each.repair.pool, Fraction(0)) + each.repairs
     found: set[str] = set()
     for name, total in had.items():
         block = graph.by_id.get(name)
         if name not in endless and block is not None and block.type == "resource_pool":
             given = _most_units(model, graph, block, case)
-            if given is not None and total <= given:
+            if given is not None and total + more <= given:
                 found.add(name)
     return found
 
 
 def _kept(model: Model, graph: _Graph, case: _Case, read: _Reading, ways: _Ways) -> Iterator[Issue]:
     pools = {name for name, block in graph.by_id.items() if block.type == "resource_pool"}
-    plenty = _never_short(model, graph, ways, dict(read), case)
+    plenty = _never_short(model, graph, ways, dict(read), case, 0)
     waits = {
         held: {wanted: at for wanted, at in its.items() if wanted not in plenty}
         for held, its in ways.waits.items()
     }
+    spare = _never_short(model, graph, ways, dict(read), case, 1)
+    repaired = {at: pool for at, pool in ways.repairs.items() if pool in pools - spare}
+    by_repair: set[tuple[str, str, str]] = set()
+    for server, pool in repaired.items():
+        for each in ways.stopped[server]:
+            if pool not in waits.setdefault(each, {}):
+                waits[each][pool] = server
+                by_repair.add((each, pool, server))
     for index, block in graph.nodes:
         owner = _quote(block.id)
-        yield from _never_repaired(index, block, waits, ways, pools, case)
+        if block.settings.get("target") in repaired and block.type == "failure":
+            held = ways.stopped[str(block.settings["target"])]
+            yield from _never_repaired(index, block, waits, held, pools, by_repair, case)
         for pool, number in _names(block, "keep").items():
             at = ("components", index, "params", "keep", number)
             sink = ways.never_back.get((pool, block.id))
@@ -420,7 +429,7 @@ def _kept(model: Model, graph: _Graph, case: _Case, read: _Reading, ways: _Ways)
             round_ = _circle(waits, pool, block.id)
             if round_ and pool in pools:
                 said = f"Items that keep units of {_quote(pool)} by the 'keep' of {owner}"
-                yield _lock(at, block, said, _in_words(round_, pools, ways), _IN_ORDER, case)
+                yield _lock(at, block, said, _in_words(round_, pools, by_repair), _IN_ORDER, case)
         for pool, number in _names(block, "give_back").items():
             if (block.id, pool) not in ways.given_back and pool in pools:
                 yield _issue(
@@ -437,24 +446,22 @@ def _never_repaired(
     index: int,
     block: Component,
     waits: Mapping[_Held, Mapping[str, str]],
-    ways: _Ways,
+    holds: Sequence[str],
     pools: set[str],
+    by_repair: set[tuple[str, str, str]],
     case: _Case,
 ) -> Iterator[Issue]:
     """W213 for a failure whose repair waits for a person that items have, which wait for what
-    the failed server holds."""
-    pool, server = block.settings.get("repair_pool"), str(block.settings.get("target"))
-    if block.type != "failure" or not isinstance(pool, str) or pool not in pools:
-        return
-    for held in ways.stopped.get(server, ()):
-        if pool not in waits.get(held, {}):
-            continue  # there is a person for every repair
+    the failed server ``holds``."""
+    pool, server = str(block.settings["repair_pool"]), str(block.settings["target"])
+    for held in holds:
         round_ = _chain(waits, (pool, pool), held)
         if round_:
             steps = [*round_, (held, pool, server)]
             at = ("components", index, "params", "repair_pool")
             said = f"The repair of {_quote(server)} by {_quote(pool)}"
-            yield _lock(at, block, said, _in_words(steps, pools, ways), _ANOTHER, case)
+            words = _in_words(steps, pools, by_repair | {steps[-1]})
+            yield _lock(at, block, said, words, _ANOTHER, case)
             return
 
 
@@ -488,13 +495,15 @@ def _chain(
     return []
 
 
-def _in_words(steps: Sequence[tuple[str, str, str]], pools: set[str], ways: _Ways) -> str:
-    """The waits of a round, one after another."""
+def _in_words(
+    steps: Sequence[tuple[str, str, str]], pools: set[str], by_repair: set[tuple[str, str, str]]
+) -> str:
+    """The waits of a round, one after another; those ``by_repair`` are for a failed unit."""
     said: list[str] = []
     for held, wanted, where in steps:
         has = f"{'units of' if held in pools else 'a place at'} {_quote(held)}"
         wants = f"{'units of' if wanted in pools else 'a place at'} {_quote(wanted)}"
-        if (held, wanted, where) in ways.by_repair:
+        if (held, wanted, where) in by_repair:
             fails = "fails" if held == where else f"fails with {has}"
             said.append(f"{_quote(where)}, when it {fails}, waits for {wants}")
         else:
