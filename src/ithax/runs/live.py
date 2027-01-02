@@ -46,7 +46,7 @@ MAX_LIVE_METRICS = 300
 #: The metrics left out, which are read together, on Results: the shares of a station's time
 #: (#820) and how far a wait or a time in the system spreads (#819).
 _DETAIL = re.compile(
-    r"\.state\.|\.utilization\.working$|\.(wait|cycle_time)\.(p50|p90|p95|max)$|^model\.wip\.start$"
+    r"^[^.]+\.state\.[^.]+$|\.utilization\.working$|\.(wait|cycle_time)\.(p50|p90|p95|max)$|^model\.wip\.start$"
 )
 #: The most of the service's time these sums may take: after one, this many times as long passes
 #: before the next.

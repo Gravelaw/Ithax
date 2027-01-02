@@ -242,12 +242,12 @@ function rivalOf(summary: Summary, pair: Difference): Rival {
 function gains({ apart, more }: Rival, end: string, isLessBetter: boolean): Item[] {
   if (end === ".throughput") return more === undefined ? [] : [more];
   return apart.filter(
-    ({ name, estimate }) => name.endsWith(end) && (estimate.mean ?? 0) < 0 === isLessBetter,
+    ({ name, estimate }) => endsWith(name, [end]) && (estimate.mean ?? 0) < 0 === isLessBetter,
   );
 }
 
 const losesOn = ({ apart }: Rival, end: string) =>
-  apart.some(({ name, estimate }) => name.endsWith(end) && (estimate.mean ?? 0) > 0);
+  apart.some(({ name, estimate }) => endsWith(name, [end]) && (estimate.mean ?? 0) > 0);
 
 const SLOWER = ["is slower elsewhere", "are slower elsewhere"] as const;
 
@@ -336,7 +336,7 @@ function amongMany(
     const named = `Option ${id} `;
     const isOfBest = change.startsWith(named) && !change.startsWith(`${named}and `);
     const said = isOfBest ? `Against option ${base}, it ${change.slice(named.length)}` : change;
-    const exits = [...(estimates.get(base)?.keys() ?? [])].filter((each) => each.endsWith(end));
+    const exits = [...(estimates.get(base)?.keys() ?? [])].filter((each) => endsWith(each, [end]));
     const isWhole = end === ".throughput" && exits.length > 1;
     const measure = isWhole ? "the items finished at all exits together" : metricPhrase(name);
     // Of all the exits the totals are compared, not each exit alone.
@@ -365,14 +365,14 @@ function amongMany(
   // Else none does better: said of a measure on which one is known to do worse.
   const now = estimatesOf(summary, base);
   const worse = JUDGED.flatMap(([end]) =>
-    [...now.keys()].filter((name) => name.endsWith(end)),
+    [...now.keys()].filter((name) => endsWith(name, [end])),
   ).find((name) => rivals.some(({ apart }) => apart.some((item) => item.name === name)));
   const value = worse === undefined ? undefined : now.get(worse);
   // More finished at one exit and as many at all of them is no gain, but no less there either.
   const isMore = ({ apart }: Rival) =>
     apart.some(
       ({ name, estimate }) =>
-        name === worse && name.endsWith(FINISHED[0] ?? "") && (estimate.mean ?? 0) > 0,
+        name === worse && endsWith(name, FINISHED) && (estimate.mean ?? 0) > 0,
     );
   if (worse === undefined || value === undefined || rivals.some(isMore)) {
     return harmed === "" ? null : onTheWhole;

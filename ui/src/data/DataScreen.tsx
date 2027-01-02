@@ -138,7 +138,11 @@ export function targetsOf(model: Model, types: Record<string, ComponentType>): T
         id: component.id,
         setting: settingPlaceWords(component.params ?? {}, path),
         path,
-        work: WORK_TIMES.some(([type, name]) => type === component.type && name === path[0]),
+        work: WORK_TIMES.some(
+          // A server's own, or that of one of its item types (`types/each/<type>/service`).
+          ([type, name]) =>
+            type === component.type && (path[0] === "types" ? path[3] : path[0]) === name,
+        ),
         dimension: setting.dimension ?? "time",
       });
     }

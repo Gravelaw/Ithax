@@ -1302,6 +1302,34 @@ describe("Use for", () => {
     expect(keys).not.toContain("fix/preventive/duration");
   });
 
+  it("lists the times of a server's item types (issue 1164)", () => {
+    const model = coffeeShop();
+    const service = { dist: "constant", value: "1 min" };
+    model.components?.push({
+      id: "oven",
+      type: "server",
+      params: {
+        service,
+        types: {
+          attribute: "product",
+          each: { bread: { equals: 1, setup_after: { service } }, service: { equals: 2 } },
+        },
+      },
+    });
+    const found = targetsOf(model, componentTypes).filter(({ id }) => id === "oven");
+    expect(found.map(({ key, work }) => [key.slice("oven/".length), work])).toEqual([
+      ["service", true],
+      ["patience", false],
+      ["types/setup", false],
+      ["types/each/bread/service", true],
+      ["types/each/bread/setup", false],
+      ["types/each/bread/setup_after/service", false],
+      ["types/each/service/service", true],
+      ["types/each/service/setup", false],
+    ]);
+    expect(found[3]?.setting).toBe("service time of bread");
+  });
+
   it("sets a failure's preventive duration, a nested setting, to the candidate", async () => {
     const model = coffeeShop();
     model.components?.push({

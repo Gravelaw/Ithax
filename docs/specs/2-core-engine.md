@@ -146,13 +146,14 @@ Rules that apply across blocks:
 - **Item types** (#1164; M24a, #616; `docs/decisions/2027-01-02-item-types-by-a-number.md`).
   `types` on a server is `{"attribute": <name>, "setup": <distribution>, "each": {<type>: {"equals": <number>, "service": <distribution>, "setup": <distribution>, "setup_after": {<other type>: <distribution>}}, ...}}`; `attribute`, `each` and each type's `equals` are required, the rest optional.
   An item is of the first type, in the order written, whose `equals` is the item's number for the attribute; it may be of none.
-  `each` has at least one type; a type's name is an identifier (E111), no two are given the same number (E123), and a `setup_after` names another of the types (E121).
+  `each` has at least one type; a type's name is an identifier (E111), no two are given the same number (E123; of two that a parameter makes the same, the first gets the items), and a `setup_after` names another of the types (E121).
   A type's `service` takes the place of the server's own for its items.
   A unit keeps the type it served last, through idle time, shifts and failures.
   When it turns to an item of another type it is first set up: for the time that the new type's `setup_after` gives for the type before, else the type's `setup`, else the `setup` of `types`, else not at all.
   An item of no type counts as a type of its own, with the server's `service` and the `setup` of `types`.
   A unit's first item in a replication needs no set-up.
   An item takes a free unit that served its own type last; without one, a unit that has served nothing yet; otherwise the unit that has been free the longest, which a failure of a free unit takes as well.
+  A free unit at full speed comes before all that a failure has slowed ("Partial availability"), and a slowed unit keeps its type.
   The order of the waiting items does not look at set-ups: `discipline` alone gives it.
   An item's wait ends as its unit turns to it, before the set-up, and the unit, and the pool's with `pool`, is busy from then on; a failure suspends a set-up as it does a service.
   The service time is drawn first and the set-up after it, both from the server's stream at that instant, and nothing is drawn where there is no set-up; `learning_rate` shortens the service alone.

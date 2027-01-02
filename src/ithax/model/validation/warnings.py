@@ -948,6 +948,17 @@ def _service_mean(model: Model, server: Component, case: _Case) -> Fraction | No
     return least if one else None
 
 
+def _least_service_mean(
+    model: Model, server: Component, case: _Case
+) -> tuple[Fraction | None, bool]:
+    """``_service_mean``, or the least of a server's item types where they differ, and whether
+    it is that (#1164)."""
+    mean = _service_mean(model, server, case)
+    if mean is not None or _learns(model, server, case) is not False:
+        return mean, False
+    return _type_means(model, server, case)[0], True
+
+
 def _type_means(model: Model, server: Component, case: _Case) -> tuple[Fraction | None, bool]:
     """The least mean service time of a server's item types, ``None`` when one cannot be known,
     and whether it is the mean of every item: how many come of each type is not worked out, and
@@ -1103,11 +1114,8 @@ def _load_issue(
         # No item arrives: no queue, even where a schedule leaves no unit (review of #159).
         return None
     capacity = _mean_capacity(model, graph, component, case)
-    mean = _service_mean(model, component, case)
-    of_types = ""
-    if mean is None and _learns(model, component, case) is False:
-        mean = _type_means(model, component, case)[0]
-        of_types = ", that of its quickest item type"
+    mean, is_least = _least_service_mean(model, component, case)
+    of_types = ", that of its quickest item type" if is_least else ""
     if capacity is None or mean is None or not _overloaded(rate * mean, capacity[0], case):
         return None
     name = _quote(component.id)
@@ -1148,9 +1156,11 @@ def _pool_load_issue(
         # the pool is unknown (review of PR #386).
         return None
     load = arrivals = Fraction(0)
+    of_types = ""
     for server in servers:
         rate = _total(inflow[server.id])
-        mean = _service_mean(model, server, case)
+        mean, is_least = _least_service_mean(model, server, case)
+        of_types = "; with item types, of the quickest" if is_least else of_types
         if rate is None or mean is None:
             return None
         load += rate * mean
@@ -1168,7 +1178,7 @@ def _pool_load_issue(
         ("components", index),
         f"The servers that use the pool {name} ({users}) together need {_figures(load)} of "
         f"its units on average (each server's mean arrival rate times its mean service "
-        f"time, added up{learnt}), which is at least "
+        f"time, added up{learnt}{of_types}), which is at least "
         f"{_capacity_text(graph, pool, capacity[0])}, so their queues will grow "
         f"without limit{case.text}.",
         f"{_more_capacity(model, graph, pool, case)}, shorten the servers' service times, or "

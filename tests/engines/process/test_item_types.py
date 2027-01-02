@@ -302,3 +302,85 @@ def test_a_model_with_types_runs_through_the_adapter(make_model: ModelMaker) -> 
     assert found["oven.cake.wait.mean"] == pytest.approx(0.0)
     assert found["exit.cake.cycle_time.mean"] == pytest.approx(7.0)
     assert found["exit.bread.throughput"] == pytest.approx(0.05)
+
+
+def two_ovens(context: Context) -> tuple[Server, list[float]]:
+    """Two ovens, a set-up of 5 s: bread from 0 s is on one and cake from 1 s on the other, done
+    at 10 s and, with the second at half speed from 2 s, at 20 s."""
+    server = oven(context, {"setup": every(5.0)}, capacity=2)
+    server.has_failure = True
+    out = recorder(context)
+    server.connect("out", out)
+    comes(context, server, (0.0, BREAD), (1.0, CAKE))
+    return server, out.times
+
+
+def test_a_free_unit_at_full_speed_comes_before_a_slowed_one_of_the_type(
+    make_context: ContextMaker,
+) -> None:
+    """Cake at 25 s takes the oven at full speed, which is set up first: 5 s and 10 s. The cake
+    beside it takes the slowed one, with no set-up: 20 s (review of pull request 1166)."""
+    context = make_context(0.0, 1000.0)
+    server, times = two_ovens(context)
+    at(context, 2.0, lambda: void(server.degrade(0.5)))
+    comes(context, server, (25.0, CAKE), (25.0, CAKE))
+    context.env.run(until=1000.0)
+    assert times == [10.0, 20.0, 40.0, 45.0]
+
+
+def void(_result: object) -> None:
+    """Takes what a call gives, where nothing is wanted of it."""
+
+
+def test_a_slowed_unit_keeps_its_type(make_context: ContextMaker) -> None:
+    """The oven that made bread slows while it is free, as it is free the longest; repaired, it
+    takes bread again without a set-up."""
+    context = make_context(0.0, 1000.0)
+    server, times = two_ovens(context)
+
+    def slows() -> None:
+        slow = server.degrade(0.5)
+        at(context, 5.0, lambda: server.restore(slow))
+
+    at(context, 25.0, slows)
+    comes(context, server, (40.0, BREAD), (40.0, CAKE))
+    context.env.run(until=1000.0)
+    assert times == [10.0, 11.0, 50.0, 50.0]
+
+
+@pytest.mark.parametrize("restored_first", [True, False])
+def test_a_slowed_unit_that_also_fails_keeps_its_type(
+    make_context: ContextMaker, restored_first: bool
+) -> None:
+    """Both ovens are down from 27 s, the one that made cake slowed first; once all is repaired,
+    each takes its own type again."""
+    context = make_context(0.0, 1000.0)
+    server, times = two_ovens(context)
+    slow = []
+    at(context, 2.0, lambda: slow.append(server.degrade(0.5)))
+    at(context, 26.0, server.fail)  # the one at full speed
+    at(context, 27.0, server.fail)
+    at(context, 28.0 if restored_first else 32.0, lambda: server.restore(slow[0]))
+    at(context, 30.0, server.repair)
+    at(context, 31.0, server.repair)
+    comes(context, server, (40.0, BREAD), (40.0, CAKE))
+    context.env.run(until=1000.0)
+    assert times == [10.0, 20.0, 50.0, 50.0]
+
+
+def test_a_unit_that_slows_under_a_finished_item_keeps_its_type(make_context: ContextMaker) -> None:
+    """One oven, blocked with its bread from 10 s to 25 s, slows at 20 s: the bread after it has
+    no set-up and takes 20 s, the cake 10 s and then 20 s."""
+    context = make_context(0.0, 1000.0)
+    server = oven(context, {"setup": every(5.0)})
+    server.has_failure = True
+    out = recorder(context)
+    full = oven(context, {}, service=every(25.0), queue_capacity=0)
+    server.connect("out", full)
+    full.connect("out", out)
+    full.receive(made(BREAD))
+    comes(context, server, (0.0, BREAD), (1.0, BREAD), (2.0, CAKE))
+    at(context, 20.0, lambda: void(server.degrade(0.5)))
+    context.env.run(until=1000.0)
+    # 25 s in the second oven each, in at 0, 25, 50 (made at 45) and 80 (made from 50 on).
+    assert out.times == [25.0, 50.0, 75.0, 105.0]

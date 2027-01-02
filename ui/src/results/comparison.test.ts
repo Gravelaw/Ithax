@@ -293,6 +293,40 @@ describe("the best of three options or more (issue 1136)", () => {
   const three = time(120);
   const five = time(60);
 
+  it("is judged on a block's own measures, not on an item type's (issue 1164)", () => {
+    const option = (all: number, bread: number, cake: number, rate = RATE) => ({
+      ...time(all, rate),
+      "exit.bread.cycle_time.mean": bread,
+      "exit.cake.cycle_time.mean": cake,
+      "exit.bread.throughput": rate / 2,
+      "exit.cake.throughput": rate / 2,
+    });
+    const quick = {
+      base: option(480, 480, 480),
+      b: option(400, 300, 490),
+      c: option(440, 200, 479),
+    };
+    expect(comparison(many(quick), [])).toMatch(
+      /^Option b is the best of the 3 options on the average time in the system at exit\. (?!.*slower)/,
+    );
+    const more = {
+      base: option(480, 480, 480),
+      b: option(480, 480, 480, 2 * RATE),
+      c: option(480, 480, 480, 1.5 * RATE),
+    };
+    expect(comparison(many(more), [])).toMatch(
+      /^Option b is the best of the 3 options on the throughput at exit\./,
+    );
+    const worse = {
+      base: option(480, 480, 480),
+      b: option(490, 400, 580),
+      c: option(500, 400, 600),
+    };
+    expect(comparison(many(worse), [])).toMatch(
+      /^No other option does better than option base on the average time in the system at exit,/,
+    );
+  });
+
   it("is named whatever the order the options were added in", () => {
     const text =
       "Option five is the best of the 3 options on the average time in the system at exit. Against option base, it cuts the average time in the system at exit from 10 min to 1 min.";

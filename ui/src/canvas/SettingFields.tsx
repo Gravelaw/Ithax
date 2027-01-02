@@ -1,3 +1,16 @@
+/**
+ * The settings form of a block, built from its type's description (`GET
+ * /v1/schema/components/{type}`; `docs/design/design-system.md` "Controls"). Each kind of
+ * setting has its field: numbers, time quantities (a number and a unit), distributions (a
+ * type and the fields it needs, spec 1 "Distributions"), choices, references to other
+ * blocks, lists, and objects keyed by another setting or listed in rows. A number or time
+ * can instead use a parameter (`{"$param": id}`, spec 1 "Parameters").
+ *
+ * A field changes the model only when it is committed (Enter, or leaving the field), with
+ * one `set_setting`; text that is not a number is sent as typed, so the service, not the
+ * interface, says what is wrong with it. A field shows the service's issues whose `path`
+ * names it.
+ */
 import {
   type FocusEvent,
   type FormEvent,

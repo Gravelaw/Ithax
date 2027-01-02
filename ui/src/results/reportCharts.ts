@@ -19,7 +19,7 @@ import {
   trialPoints,
   trialsOption,
 } from "./charts";
-import { metricWords } from "./display";
+import { isOfItemType, metricWords } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
 import { KEY_MEASURES } from "./report";
 import { FIRST_PAGE_OPTIONS } from "./reportInputs";
@@ -51,11 +51,14 @@ const FLAT = 18;
 const TALLEST = 40;
 
 /** The measures that say most of a simulation, three at most: of each kind that a headline names
- * the largest in any option, as the longest wait is the one to look at; else the first. */
+ * the largest in any option, as the longest wait is the one to look at; else the first. An item
+ * type's measure is a part of its block's (issue 1164). */
 export function mainMeasures(summary: Summary): string[] {
   const metrics = scenariosOf(summary).flatMap((option) => option.metrics);
   const chosen = KEY_MEASURES.flatMap((end) => {
-    const alike = metrics.filter(([name, { mean }]) => name.endsWith(end) && mean !== null);
+    const alike = metrics.filter(
+      ([name, { mean }]) => name.endsWith(end) && !isOfItemType(name) && mean !== null,
+    );
     return alike.sort(([, a], [, b]) => (b.mean ?? 0) - (a.mean ?? 0)).slice(0, 1);
   });
   const names = new Set((chosen.length > 0 ? chosen : metrics).map(([name]) => name));

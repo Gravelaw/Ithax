@@ -130,6 +130,18 @@ def test_w201_counts_the_quickest_type_alone() -> None:
     assert "(12 min, that of its quickest item type)" in found.message
 
 
+def test_w201_counts_the_quickest_type_for_a_pool_too() -> None:
+    """Review of pull request 1166: 12 min of a cook every 10 min, whatever the type."""
+    slow = {"bread": {"equals": 1, "service": every("30 min")}, "cake": {"equals": 2}}
+    document = bakery(types(slow), service=every("12 min"), capacity=5, pool="cooks")
+    document["components"].append(
+        {"id": "cooks", "type": "resource_pool", "params": {"capacity": 1}}
+    )
+    [found] = load_document(document).issues
+    assert found.code == "W201"
+    assert "added up; with item types, of the quickest" in found.message
+
+
 def test_w201_knows_the_mean_of_types_with_one_time() -> None:
     same = {"bread": {"equals": 1, "service": every("12 min")}, "cake": {"equals": 2}}
     [found] = issues(types(same), service=every("12 min"))

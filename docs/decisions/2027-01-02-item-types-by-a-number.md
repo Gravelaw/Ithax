@@ -27,6 +27,9 @@ Accepted, 2027-01-02 (#1164, #616, M24a). A reading: Akshay may change it.
 - The first item of a run needs no set-up, since what the machine made before is not known.
 - Which item comes next does not look at set-ups. Making all of one type first is a rule of its
   own, for which no one has asked yet.
+- With a failure that slows a unit (`speed`), an item takes a free unit at full speed first, as
+  without types, even where the slowed one needs no set-up. One rule for all servers is easier to
+  foresee than the quicker of the two, which depends on how long the slowing lasts.
 
 ## Consequences
 

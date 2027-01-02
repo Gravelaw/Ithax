@@ -65,7 +65,7 @@ import simpy
 
 from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, OpenClock, RateSchedule, floated
 from ithax.engines.process.clock import delay_until, event_at, exact
-from ithax.engines.process.item_types import ItemType, ServerTypes, TypeResults
+from ithax.engines.process.item_types import ItemType, ServerTypes, TypeResults, Unit
 from ithax.engines.process.samplers import sampler_from_json
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
 from ithax.model.exact import reported
@@ -616,6 +616,9 @@ class _Slow:
     #: Also stopped by another failure while free (review of PR #390); a slowed unit whose
     #: hold is broken is stopped through that hold.
     stopped: bool = False
+    #: The unit while it is free, on a server with ``types``; ``None`` also where the failure
+    #: came while an item that had finished was still on it.
+    unit: Unit | None = None
 
 
 class Units(Block):
@@ -984,11 +987,13 @@ class Server(Units):
         hold = _Hold(item, self._seized)
         if self.types is not None and self.by_type is not None:
             hold.kind = self.types.of(self.by_type.name(item.attributes))
-            hold.before = self.types.take(hold.kind)
         if self._slow_free and free <= len(self._slow_free):  # no free full-speed unit
-            hold.slow = self._slow_free.popleft()
+            hold.slow = self._take_slowed(hold.kind)
             hold.slow.hold = hold
             hold.speed = hold.slow.speed
+            hold.before = None if hold.slow.unit is None else hold.slow.unit.kind
+        elif self.types is not None:
+            hold.before = self.types.take(hold.kind).kind
         if self.pool is None or self.pool.take(self, hold):
             hold.granted = self.pool is not None
             self._begin(hold)
@@ -997,6 +1002,19 @@ class Server(Units):
             self._reserving[hold.seized] = hold
             self._note_waiting_units()
             self.track()
+
+    def _take_slowed(self, kind: ItemType | None) -> _Slow:
+        """Takes a free slowed unit, for an item of ``kind`` or for a failure to stop."""
+        if self.types is None:
+            return self._slow_free.popleft()
+        known = [
+            (slow.unit.suits(kind), at) for at, slow in enumerate(self._slow_free) if slow.unit
+        ]
+        slow = self._slow_free[min(known)[1] if known else 0]
+        self._slow_free.remove(slow)
+        if slow.unit is None:  # it slowed while an item that had finished was still on it
+            slow.unit = self.types.take(kind)
+        return slow
 
     def pool_granted(self, hold: _Hold) -> None:
         """The pool has given ``hold`` its unit; its service begins unless its server unit
@@ -1105,10 +1123,13 @@ class Server(Units):
             self.held -= 1
             self.busy -= 1
             self.busy_units.set(self.now, self.busy)
+        unit = None
         if self.types is not None and hold.kind is not None:
-            (self.types.stop_held if hold.broken else self.types.give)(hold.kind)
+            unit = self.types.served(hold.kind)
+            if hold.slow is None:
+                (self.types.stop if hold.broken else self.types.give)(unit)
         if hold.slow is not None:  # the slowed unit is free again, or stopped while free
-            hold.slow.hold = None
+            hold.slow.hold, hold.slow.unit = None, unit
             if hold.broken:
                 self._stop(hold.slow)
             else:
@@ -1142,10 +1163,11 @@ class Server(Units):
         """One unit fails now (spec 2 "Failure")."""
         idle = self._idle()
         self.failed += 1
-        held = len(self._broken)
         if idle > 0:  # a free unit fails: a slowed one only if none is at full speed
             if idle <= len(self._slow_free):
-                self._stop(self._slow_free.popleft())
+                self._stop(self._take_slowed(None))
+            elif self.types is not None:
+                self.types.stop(self.types.take(None))
         elif self._serving:  # no unit is free
             hold = self._serving.pop(max(self._serving))
             hold.timer += 1  # cancels its end
@@ -1156,8 +1178,11 @@ class Server(Units):
             self._break(self._done.pop(max(self._done)))
         elif self._reserving:
             self._break(self._reserving.pop(max(self._reserving)))
-        if self.types is not None and len(self._broken) == held:
-            self.types.stop_free()
+        elif self.types is not None:  # one that the crew on shift has left
+            if self.types.has_free():
+                self.types.stop(self.types.take(None))
+            else:
+                self._stop(self._take_slowed(None))
         self.track_failures()
 
     def _break(self, hold: _Hold) -> None:
@@ -1202,8 +1227,6 @@ class Server(Units):
         """The failed unit that failed first is repaired now; the item it held goes on."""
         before = self.available
         self.failed -= 1
-        if self.types is not None and not self._broken:
-            self.types.mend()
         if self._broken:
             hold = self._broken.popleft()
             self._mend(hold)
@@ -1224,6 +1247,8 @@ class Server(Units):
             slow = self._stopped.popleft()
             slow.stopped = False
             self._slow_free.append(slow)
+        elif self.types is not None:
+            self.types.mend()
         self.track_failures()
         if self.available > before:
             self.context.transfers.run(self._capacity_rose)
@@ -1245,7 +1270,10 @@ class Server(Units):
         # Then the unit of the item waiting for a pool that seized last, whose service
         # begins slowed (review of PR #390).
         waiting = [hold for hold in self._reserving.values() if hold.slow is None]
-        if self._idle() > len(self._slow_free) or not (fast or waiting):
+        is_free = self._idle() > len(self._slow_free)
+        if is_free or not (fast or waiting):
+            if is_free and self.types is not None:
+                slow.unit = self.types.take(None)
             self._slow_free.append(slow)
         else:
             hold = (
@@ -1265,8 +1293,12 @@ class Server(Units):
         if slow.stopped:  # still failed, now at full speed
             slow.stopped = False
             self._stopped.remove(slow)
+            if self.types is not None and slow.unit is not None:
+                self.types.stop(slow.unit)
         elif slow.hold is None:
             self._slow_free.remove(slow)
+            if self.types is not None and slow.unit is not None:
+                self.types.give(slow.unit)
         else:
             hold, slow.hold = slow.hold, None
             hold.slow = None
