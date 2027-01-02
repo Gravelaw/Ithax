@@ -334,6 +334,15 @@ A plan's bounds (#597, M21c):
   Its evidence lists them all, as the model declares them, in `no_upper` and `no_lower`; a `binary` decision is never among them.
 - Where a plan puts a decision that has no lower bound below 0, it adds "The plan puts chairs below 0: it has no lower bound.", with their number in `below_zero`: a file may leave the bound out by mistake.
 
+A plan's scenarios (#835, M26a):
+
+- After the plan's own `optimization_result` comes one for each scenario, its id in `scenario`: "In the scenario more, the best plan reaches a goal of 2,400, against 2,200 for the model as written. It changes chairs from 24 to 32 and tables from 14 to 12."
+  More than five changed decisions are counted, and where none changes it says "Every decision stays the same."
+  A decision has changed when it differs by more than the solver's noise and reads differently.
+- Where either plan has others as good, it adds "Other plans are as good, so a decision may differ for that reason alone."
+- A scenario without a plan is a `warning`: "In the scenario more, no plan keeps every limit."
+- Its evidence has the `status`, the values `set`, the `objective`, the changed `variables` at their new values and their number, `changed`.
+
 Why there is no plan (#826, M21c), from `why` of spec 2 "No plan":
 
 - An infeasible plan's `optimization_result` begins "No plan keeps every limit.", and then names what cannot be kept, "These cannot all be kept: labour and order." or "The limit order cannot be kept within the bounds of x and y.", and the change that allows a plan, "The least change that allows a plan: lower order from 50 to 45.", five of each at most and then how many more; a new number is told whole, since it is there to be typed in.

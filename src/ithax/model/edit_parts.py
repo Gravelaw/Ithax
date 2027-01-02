@@ -108,9 +108,9 @@ class SchemaProblems:
 @dataclass
 class Place:
     """What is at ``path`` in ``item``, an entry of the model's list ``kind`` (``"scenarios"``:
-    of an experiment), and names a component, or a parameter where ``is_parameter``, as ``how``
-    says (``Reference.how``), ``uses`` times (a list can repeat it). Where a
-    parameter stands for a value, ``item`` is that value's object: a setting can hold many."""
+    of an experiment or a plan), and names a component, or a parameter where ``is_parameter``,
+    as ``how`` says (``Reference.how``), ``uses`` times (a list can repeat it). Where a parameter
+    stands for a value, ``item`` is that value's object: a setting can hold many."""
 
     kind: str
     item: dict[str, Any]
@@ -175,17 +175,18 @@ class Uses:
     def _count(self, change: Change, use: Reference) -> None:
         kind = str(use.path[0])
         # The part's lists hold one entry; the change's path says which.
-        at = change.path[1] if len(change.path) > 1 else use.path[1]
-        item = change.document[kind][int(at)]
-        path = tuple(map(str, use.path[2:4]))  # the metric, the setting, a search's variables
-        if path[0] == "scenarios":
-            kind, path = path[0], ("set",)
-            at = change.path[3] if len(change.path) > 3 else use.path[3]
-            item = item[kind][int(at)]
-        elif use.how == "param":
-            depth = len(change.path)
-            item = _object_at(change.document, (*change.path[: len(use.path)], *use.path[depth:]))
-            path = (PARAM_KEY,)
+        depth = len(change.path)
+        full = (*change.path[: len(use.path)], *use.path[depth:])
+        path: tuple[str, ...]
+        if use.how == "param":
+            item, path = _object_at(change.document, full), (PARAM_KEY,)
+        elif "scenarios" in full[:3]:  # an experiment's, or a plan's own (#835)
+            above = full.index("scenarios")
+            kind, path = "scenarios", ("set",)
+            item = _object_at(change.document, full[: above + 2])
+        else:
+            item = change.document[kind][int(full[1])]
+            path = tuple(map(str, full[2:4]))  # the metric, the setting, a search's variables
         named = (use.kind, use.target)
         places = self._places.setdefault(named, {})
         found = Place(kind, item, path, use.how, use.kind == "parameter")

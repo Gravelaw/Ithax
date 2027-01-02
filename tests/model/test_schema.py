@@ -57,12 +57,13 @@ TOP_LEVEL_KEYS = [
     "time_unit",
     "trade_off",
     "solver",
+    "scenarios",
     "models",
     "links",
     "run",
 ]
 PROCESS_ONLY = ["components", "connections", "experiments", "objectives"]
-OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables", "trade_off", "solver"]
+OPTIMIZATION_ONLY = ["variables", "objective", "sets", "tables", "trade_off", "solver", "scenarios"]
 
 
 #: A minor above the reader's, which it does not open.
@@ -564,7 +565,7 @@ def test_unknown_top_level_key_hint_lists_the_keys_of_the_model_domain() -> None
     assert issue.hint == (
         "Remove 'notes' or correct its spelling. The keys allowed here are: format_version, "
         "meta, domain, parameters, constraints, variables, objective, sets, tables, trade_off, "
-        "solver, run."
+        "solver, scenarios, run."
     )
 
 

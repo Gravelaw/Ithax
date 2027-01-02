@@ -318,6 +318,27 @@ def test_the_summary_of_a_plan_without_its_values(client: TestClient) -> None:
     assert client.get(f"/v1/runs/{rid}/summary", params={"values": "x"}).status_code == 400
 
 
+def test_the_summary_of_a_plan_s_scenarios_without_their_values(client: TestClient) -> None:
+    model = {
+        **product_mix(),
+        "format_version": "0.23",
+        "parameters": {"labour": {"type": "number", "value": 450}},
+        "scenarios": [{"id": "more", "set": {"labour": 500}}],
+    }
+    model["constraints"][1]["rhs"] = {"$param": "labour"}
+    pid = project(client, model, domain="optimization")
+    rid = client.post(f"/v1/projects/{pid}/runs").json()["run_id"]
+    wait_state(client, rid, *FINAL)
+    whole = client.get(f"/v1/runs/{rid}/summary").json()
+    short = client.get(f"/v1/runs/{rid}/summary", params={"values": "false"}).json()
+    more = whole["summary"]["scenario_plans"]["more"]
+    assert more["objective"] == pytest.approx(2400)
+    assert "against 2,200 for the model as written" in whole["findings"][1]["text"]
+    more.update(variables={}, constraints={})
+    assert short["summary"]["scenario_plans"]["more"] == more
+    assert short["findings"][1]["evidence"]["variables"] == {}
+
+
 def test_the_summary_of_a_trade_off_without_its_values(client: TestClient) -> None:
     model: Json = json.loads((ROOT / "benchmarks" / "trade_off" / "model.json").read_text())
     pid = project(client, model, domain="optimization")

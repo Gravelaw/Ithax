@@ -1315,6 +1315,16 @@ def test_get_results_of_a_small_optimization_is_the_response_body(
     run(check, client)
 
 
+def test_each_scenario_of_a_large_plan_is_cut_too() -> None:
+    from ithax.mcp.tools import SHOWN, _cut_summary
+
+    large = {"variables": {f"x{n}": n for n in range(SHOWN + 1)}, "constraints": {}}
+    plans = {"more": {"status": "optimal", **large}, "none": {"status": None, "set": {}}}
+    cut = _cut_summary({**large, "scenario_plans": plans}, "/v1/runs/r")["scenario_plans"]
+    assert len(cut["more"]["variables"]) == SHOWN
+    assert (cut["more"]["status"], cut["none"]) == ("optimal", plans["none"])
+
+
 def test_a_note_names_only_what_was_cut() -> None:
     from ithax.mcp.tools import _cut_summary
 

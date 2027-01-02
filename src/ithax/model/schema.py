@@ -254,6 +254,8 @@ _OBJECTIVES_MINOR = "10"
 # The minor version that added the ``system_dynamics`` and ``agent`` domains, with their
 # ``time_unit`` and an experiment's ``time_step`` (spec 5; #437).
 _SPEC_5_MINOR = "17"
+#: A plan's parameters, products and scenarios (#835).
+_VARIED_MINOR = "23"
 #: Chain files (spec 5 "Combining engines"; #443).
 _CHAIN_MINOR = "18"
 
@@ -578,6 +580,27 @@ def _search_objective(document: Mapping[str, Any]) -> list[_Problem]:
     ]
 
 
+def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str]]:
+    """Where a plan uses what #835 added: scenarios, and a parameter or a product as a number."""
+    if document.get("domain") != "optimization":
+        return []
+    places: list[tuple[list[Segment], str]] = (
+        [(["scenarios"], "A plan's 'scenarios'")] if "scenarios" in document else []
+    )
+    held = ("variables", "constraints", "objective", "tables", "trade_off")
+    stack: list[tuple[list[Segment], object]] = [([key], document.get(key)) for key in held]
+    while stack:  # bound: the values of a finite JSON document
+        at, value = stack.pop()
+        if isinstance(value, dict):
+            if len(value) == 1 and {"$param", "product"} & set(value):
+                places.append((at, "A parameter or a product as a plan's number"))
+                continue
+            stack += [([*at, key], item) for key, item in value.items() if key != "expression"]
+        elif isinstance(value, list):
+            stack += [([*at, index], item) for index, item in enumerate(value)]
+    return places
+
+
 #: Each later minor and where a file uses what it added (spec 1 "Versioning").
 _LATER_MINORS = (
     (_PER_MEMBER_MINOR, _per_member_places),
@@ -591,6 +614,7 @@ _LATER_MINORS = (
         lambda document: [(["trade_off"], "A 'trade_off'")] if "trade_off" in document else [],
     ),
     (_OBJECTIVES_MINOR, _objectives_places),
+    (_VARIED_MINOR, _varied_places),
 )
 
 

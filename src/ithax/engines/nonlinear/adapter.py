@@ -20,6 +20,8 @@ A plan is reported only when it meets the model's own limits at the values repor
 ``ithax.engines.optimize.plan_check``): ``run`` reads every bound and row again, starts the
 driver once more with the feasibility tolerance ``STRICT`` when one is broken, and raises
 ``PlanBroken`` (E524) when one still is.
+
+A model with scenarios is solved once more for each (``ithax.engines.optimize.scenarios``, #835).
 """
 
 from __future__ import annotations
@@ -43,8 +45,9 @@ from ithax.engines.optimize.plan_check import (
     row_holds,
     row_scale,
 )
+from ithax.engines.optimize.scenarios import PlanAdapter
 from ithax.engines.optimize.values import clean, is_tight
-from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first, read_time_limit
+from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import (
@@ -354,7 +357,7 @@ def _timed(workdir: Path, limit_s: float | None) -> Path:
     return TIMED_INPUT_FILE
 
 
-class ScipAdapter:
+class ScipAdapter(PlanAdapter):
     """The SCIP adapter for nonlinear ``optimization`` models."""
 
     name: str = "scip"
@@ -378,40 +381,33 @@ class ScipAdapter:
         allows is one SCIP takes (E520 refuses the rest)."""
         return unsupported(model, "scip")
 
-    def translate(self, model: Model, experiment_id: str | None, workdir: Path) -> None:
-        """Writes the driver's input to ``workdir/input.json``."""
-        if experiment_id is not None:
-            raise ValueError(
-                f"an optimization model has no experiments, but {experiment_id!r} was given"
-            )
-        if model.program is None:
-            raise ValueError(f"model {model.meta.name!r} is not an optimization model")
-        workdir.mkdir(parents=True, exist_ok=True)
-        atomic_write(workdir / INPUT_FILE, encode_json(driver_input(model.program)))
+    def write_plan(self, program: LinearProgram, folder: Path) -> None:
+        """Writes the driver's input to ``folder/input.json``."""
+        atomic_write(folder / INPUT_FILE, encode_json(driver_input(program)))
 
-    def run(
+    def solve_plan(
         self,
-        workdir: Path,
+        folder: Path,
         on_progress: Callable[[Progress], None],
         cancel: CancelToken,
         workers: int,
+        limit_s: float | None,
     ) -> None:
         """Runs the driver on ``input.json`` until it ends or ``cancel`` is set; on a cancel
         it is stopped and nothing is written. A plan that breaks a limit is solved for once
         more, strictly (#787): ``PlanBroken`` when that one does too. ``RuntimeError`` when
         the driver fails."""
-        output = workdir / OUTPUT_FILE
+        output = folder / OUTPUT_FILE
         remove(output)
         if cancel.is_set():
             return
         output.parent.mkdir(parents=True, exist_ok=True)
         on_progress(Progress(0.0, "Solving with SCIP"))
         started = time.monotonic()
-        limit_s = read_time_limit(workdir)
-        found = self._solved(workdir, _timed(workdir, limit_s), cancel)
+        found = self._solved(folder, _timed(folder, limit_s), cancel)
         if found is None:
             return
-        given = read_json_object_file(workdir / INPUT_FILE)
+        given = read_json_object_file(folder / INPUT_FILE)
         own = given.get("limits", {}).get("time_limit")
 
         def no_plan() -> NoPlanInTime:
@@ -424,10 +420,10 @@ class ScipAdapter:
             if limit_s is not None:
                 left = limit_s * LAST - (time.monotonic() - started)
                 strict["limits"] = _capped(strict["limits"], left)
-            atomic_write(workdir / STRICT_INPUT_FILE, encode_json(strict))
+            atomic_write(folder / STRICT_INPUT_FILE, encode_json(strict))
             on_progress(Progress(0.5, "The plan breaks a limit: solving again, strictly"))
             try:
-                found = self._solved(workdir, STRICT_INPUT_FILE, cancel)
+                found = self._solved(folder, STRICT_INPUT_FILE, cancel)
             except RuntimeError as error:  # SCIP can end in an error so strictly
                 raise PlanBroken("SCIP") from error
             if found is None:
@@ -440,11 +436,11 @@ class ScipAdapter:
         atomic_write(output, encode_json(found))
         on_progress(Progress(1.0, "Solved with SCIP"))
 
-    def _solved(self, workdir: Path, given: Path, cancel: CancelToken) -> dict[str, Any] | None:
+    def _solved(self, folder: Path, given: Path, cancel: CancelToken) -> dict[str, Any] | None:
         """The driver's output for the input file ``given``; ``None`` on a cancel."""
-        partial = (workdir / OUTPUT_FILE).with_suffix(".part")
-        command = [sys.executable, "-m", DRIVER, str(workdir / given), str(partial)]
-        log = workdir / LOG_FILE
+        partial = (folder / OUTPUT_FILE).with_suffix(".part")
+        command = [sys.executable, "-m", DRIVER, str(folder / given), str(partial)]
+        log = folder / LOG_FILE
         with (
             log.open("wb") as stderr,
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=stderr) as process,
@@ -465,11 +461,11 @@ class ScipAdapter:
             with contextlib.suppress(OSError):  # one that stays is no reason to lose the answer
                 remove(partial)
 
-    def collect(self, workdir: Path) -> Results:
+    def read_plan(self, folder: Path) -> Results:
         """The solution in spec 2's layout, as ``Results.solution``; ``RuntimeError`` when
         SCIP ended with no status of spec 2 (the run fails, E190)."""
-        found = read_json_object_file(workdir / OUTPUT_FILE)
-        given = read_json_object_file(workdir / INPUT_FILE)
+        found = read_json_object_file(folder / OUTPUT_FILE)
+        given = read_json_object_file(folder / INPUT_FILE)
         status = status_of(found["status"], found["solutions"])
         limits: Mapping[str, float] = given.get("limits", {})
         settings = {key: limits.get(key) for key in ("time_limit", "mip_gap")}
