@@ -175,6 +175,7 @@ Rules that apply across blocks:
 - **Zero-time loops** (#74; M2-5, M4-14).
   Items that circle blocks taking no time (a branch routed back to itself, a server or delay of 0 s on a loop, a store of 0 s lead time feeding itself) keep the clock at one instant.
   A replication counts the events it runs and the moves it makes at each instant, from 0 whenever the clock moves, and stops the run with E196 (spec 1) when more than 1,000,000 happen at one instant.
+  The clock moves when it goes on by more than the spacing of the numbers at the end of the run (1e-10 s for a run of 10 days), so a block that waits again and again for less, such as a `schedule` with a `period` of 1e-300 s, ends the run too, and E196 then names the block and its setting (#1057).
   A model whose loops take time stays far below it: each item makes a few moves per block, and the count starts again at the next instant.
   With several workers the replications still running are told to stop and those not started are not run, so the run ends with E196 within seconds (review of PR #160).
 - **Simultaneous events.** Events at the same time run in the order they were scheduled, with SimPy's one exception: the first step of a process started at that instant, and an interrupt, run before the other events due then (SimPy orders events by time, then urgent before normal priority, then scheduling order).

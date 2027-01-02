@@ -702,15 +702,61 @@ def _repeats(model: Model, values: Mapping[str, ParameterValue]) -> float:
     return max(load_periods(model, values), default=0.0)
 
 
+#: What a unit is made of, from the outside in: a pallet of 4 trays of 10 items is (4, 10),
+#: and a single item is ().
+_Made = tuple[float, ...]
+
+
+def _made_of(item: Component, comes: _Made, model: Model, values: Mapping[str, Any]) -> _Made:
+    """What leaves ``item`` when ``comes`` is the largest unit that reaches it."""
+    if item.type == "batch":
+        return (ran_value(item.settings.get("size"), model, values, 1.0), *comes)
+    if item.type == "unbatch":
+        return comes[1:]
+    parts = item.settings.get("parts") if item.type == "assemble" else None
+    if isinstance(parts, Mapping):
+        return (sum(ran_value(part, model, values, 1.0) for part in parts.values()), *comes)
+    return comes
+
+
+def _reaching(model: Model, values: Mapping[str, ParameterValue]) -> dict[str, _Made] | None:
+    """The largest unit that reaches each block; ``None`` where a loop puts batches into
+    batches again and again, so that there is no largest (#1061)."""
+    blocks = {item.id: item for item in model.components}
+    after: dict[str, list[str]] = {ident: [] for ident in blocks}
+    for link in model.connections:
+        after[link.origin.component].append(link.destination.component)
+    found: dict[str, _Made] = dict.fromkeys(blocks, ())
+    deepest = sum(item.type in ("batch", "assemble") for item in model.components)
+    left = list(blocks)
+    while left:  # bound: a block comes again only for a larger unit, of at most ``deepest`` levels
+        ident = left.pop()
+        leaves = _made_of(blocks[ident], found[ident], model, values)
+        if len(leaves) > deepest:
+            return None
+        for target in after[ident]:
+            if math.prod(leaves) > math.prod(found[target]):
+                found[target] = leaves
+                left.append(target)
+    return found
+
+
 def _held_on_purpose(metrics: Metrics, model: Model, values: Mapping[str, ParameterValue]) -> float:
     """The items that a line which keeps up may hold: in service on average, each server's
-    rounded up, and those that wait for their batch to be full."""
-    serving = (
-        math.ceil(_units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0))
+    rounded up, and those that wait for their batch to be full, each unit counted by the items
+    in it (#1061). Infinite where that cannot be told."""
+    reaching = _reaching(model, values)
+    if reaching is None:
+        return math.inf
+    busy = {
+        server: _units(server, model, values) * (_mean(metrics, f"{server}.state.working") or 0)
         for server in _servers(model)
+    }
+    serving = (
+        math.ceil(units) * math.prod(reaching[server]) for server, units in busy.items() if units
     )
     batches = (
-        ran_value(item.settings.get("size"), model, values, 0.0)
+        math.prod(_made_of(item, reaching[item.id], model, values))
         for item in model.components
         if item.type == "batch"
     )

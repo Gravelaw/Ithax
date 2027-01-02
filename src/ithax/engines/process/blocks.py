@@ -92,6 +92,7 @@ __all__ = [
     "Unbatch",
     "Units",
     "attribute_of",
+    "clock_step",
     "sampler_from_json",
 ]
 
@@ -208,20 +209,30 @@ class ZeroTimeLoop(Exception):
         self.at = at
 
 
+def clock_step(end: float) -> float:
+    """The least time that the clock of a run to ``end`` tells from nothing: two readings
+    nearer than this can be one number as the run ends (#1057)."""
+    return math.ulp(end)
+
+
 class InstantCounter:
     """Counts the steps (events run and transfer steps) at the current simulated instant,
     from 0 each time the clock moves, and raises ``ZeroTimeLoop`` past the limit: items
-    circling blocks that take no time would otherwise run until the run's time limit."""
+    circling blocks that take no time would otherwise run until the run's time limit. The
+    clock of a run that ends at ``end`` moves when it goes on by more than its ``clock_step``,
+    so a block that waits again and again for less, such as a schedule with a period of
+    1e-300 s, is stopped too (#1057)."""
 
-    def __init__(self, env: simpy.Environment) -> None:
+    def __init__(self, env: simpy.Environment, end: float = 0.0) -> None:
         self._env = env
         self._now = env.now
+        self._step = clock_step(end)
         self._count = 0
 
     def tick(self) -> None:
         """One more step at the current instant."""
         now = self._env.now
-        if now != self._now:
+        if now - self._now > self._step:
             self._now, self._count = now, 0
         self._count += 1
         if self._count > INSTANT_STEP_LIMIT:

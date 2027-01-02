@@ -34,7 +34,7 @@ from ithax.findings import (
     find,
     n_required,
 )
-from ithax.findings.rules import _cannot_tell_apart, _Units, key_metrics
+from ithax.findings.rules import _cannot_tell_apart, _reaching, _Units, key_metrics
 from ithax.model.loading import load_document
 from ithax.model.model import Model
 from ithax.model.validation import load_issues
@@ -2121,6 +2121,71 @@ def test_unfinished_does_not_count_a_batch_that_fills(tmp_path: Path) -> None:
     """Batches of 48, an item every 30 min: 46 or so are inside as the day ends (review)."""
     batch = {"id": "tray", "type": "batch", "params": {"size": 48}}
     assert one_desk(tmp_path / "a", "47 h", "10 min", batch) is None
+
+
+def test_unfinished_counts_the_items_of_the_trays_on_a_pallet(tmp_path: Path) -> None:
+    """Trays of 6 on pallets of 8, an item every 30 min: 47 are inside as the pallet fills, far
+    more than the 14 that the two sizes add up to (#1061)."""
+    pallet = {"id": "pallet", "type": "batch", "params": {"size": 8}}
+    tray = {"id": "tray", "type": "batch", "params": {"size": 6}}
+    assert one_desk(tmp_path / "a", "23 h", "10 min", pallet, tray) is None
+    # A desk that cannot keep up with the trays is told of all the same.
+    assert one_desk(tmp_path / "b", "240 h", "10 h", tray) == "warning"
+
+
+def test_unfinished_follows_what_a_unit_holds_through_the_blocks() -> None:
+    """A pallet of 4 trays of 10 is 40 items, and a tray of 10 once it is taken apart; a loop
+    that puts batches into batches has no largest unit (#1061)."""
+
+    def reaching(components: list[dict[str, Any]], links: list[str]) -> Any:
+        loaded = load_document(
+            {
+                "format_version": "0.23",
+                "meta": {"name": "Trays"},
+                "domain": "process",
+                "components": components,
+                "connections": [
+                    dict(zip(("from", "to"), link.split(" "), strict=True)) for link in links
+                ],
+                "experiments": [{"id": "base", "length": "1 h", "replications": 2, "seed": 1}],
+            }
+        )
+        assert loaded.model is not None, [issue.as_dict() for issue in loaded.issues]
+        return _reaching(loaded.model, {})
+
+    start = {
+        "id": "start",
+        "type": "source",
+        "params": {"interarrival": {"dist": "constant", "value": "1 min"}},
+    }
+    tray = {"id": "tray", "type": "batch", "params": {"size": 10}}
+    kit = {"id": "kit", "type": "assemble", "params": {"parts": {"a": 3, "b": 1}}}
+    other = {**start, "id": "other"}
+    apart = {"id": "apart", "type": "unbatch", "params": {}}
+    end = {"id": "end", "type": "sink", "params": {}}
+    found = reaching(
+        [start, other, tray, kit, apart, end],
+        [
+            "start.out tray.in",
+            "tray.out kit.a",
+            "other.out kit.b",
+            "kit.out apart.in",
+            "apart.out end.in",
+        ],
+    )
+    assert (found["tray"], found["kit"], found["apart"], found["end"]) == (
+        (),
+        (10.0,),
+        (4.0, 10.0),
+        (10.0,),
+    )
+    again = {
+        "id": "again",
+        "type": "branch",
+        "params": {"routes": ["back", "on"], "rule": "shortest_queue"},
+    }
+    links = ["start.out tray.in", "tray.out again.in", "again.back tray.in", "again.on end.in"]
+    assert reaching([start, tray, again, end], links) is None
 
 
 def test_unfinished_reads_batches_too_large_to_add_up(tmp_path: Path) -> None:

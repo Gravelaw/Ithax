@@ -18,6 +18,7 @@ from ithax.engines.process.blocks import InstantCounter, ZeroTimeLoop
 from ithax.engines.process.replication import run_replication, zero_time_issue
 from ithax.engines.process.translate import engine_input
 from ithax.model.loading import load_document
+from ithax.model.migration import FORMAT_VERSION
 
 
 def one_item() -> dict[str, Any]:
@@ -122,3 +123,97 @@ def test_the_issue_crosses_a_process_boundary() -> None:
     copy = pickle.loads(pickle.dumps(RunIssue(issue)))
     assert copy.issue == issue
     assert "at 12.5 s of replication 4 of scenario 'base'" in issue.message
+
+
+def newest(document: dict[str, Any]) -> dict[str, Any]:
+    """The document at the format version that has every setting."""
+    return {**document, "format_version": FORMAT_VERSION}
+
+
+def rota(half: str, period: str) -> dict[str, Any]:
+    """One item, and a till that is open for the first half of each period."""
+    till = {
+        "id": "till",
+        "type": "server",
+        "params": {"capacity": 1, "service": {"dist": "constant", "value": "0.001 s"}},
+    }
+    schedule = {
+        "id": "rota",
+        "type": "schedule",
+        "params": {
+            "target": "till",
+            "shifts": [{"start": "0 s", "end": half, "capacity": 1}],
+            "period": period,
+        },
+    }
+    return model_document(
+        [one_item(), till, schedule, {"id": "exit", "type": "sink", "params": {}}],
+        [("arrivals.out", "till.in"), ("till.out", "exit.in")],
+        length="10 s",
+    )
+
+
+def test_a_period_too_short_for_the_clock_ends_the_run_and_names_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A period of 1e-300 s moves the clock on, never by enough to reach the end (#1057)."""
+    monkeypatch.setattr(blocks, "INSTANT_STEP_LIMIT", 5_000)
+    with pytest.raises(RunIssue) as raised:
+        run(rota("5e-301 s", "1e-300 s"))
+    issue = raised.value.issue
+    assert (issue.code, issue.component) == ("E196", "rota")
+    assert "The 'period' of 'rota' is so short" in issue.message
+    assert issue.hint == "Make the 'period' of 'rota' longer."
+
+
+TINY = {"dist": "constant", "value": "1e-300 s"}
+
+
+@pytest.mark.parametrize(
+    ("change", "component", "setting"),
+    [
+        ({"arrivals": {"interarrival": TINY}}, "arrivals", "interarrival"),
+        (
+            {"arrivals": {"interarrival": {"dist": "empirical", "values": ["1e-300 s"]}}},
+            "arrivals",
+            "interarrival",
+        ),
+        ({"fault": {"time_to_failure": TINY, "time_to_repair": TINY}}, "fault", "time_to_failure"),
+        ({"store": {"review_period": "1e-300 s"}}, "store", "review_period"),
+        (
+            {"staff": {"capacity": 1, "absenteeism": {"probability": 0.5, "shift": "1e-300 s"}}},
+            "staff",
+            "absenteeism.shift",
+        ),
+    ],
+)
+def test_every_block_that_waits_in_a_loop_is_stopped(
+    change: dict[str, Any], component: str, setting: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(blocks, "INSTANT_STEP_LIMIT", 5_000)
+    hour = {"dist": "constant", "value": "1 h"}
+    given: dict[str, tuple[str, dict[str, Any]]] = {
+        "arrivals": ("source", {"interarrival": hour}),
+        "till": ("server", {"capacity": 1, "service": {"dist": "constant", "value": "1 s"}}),
+        "store": (
+            "store",
+            {"initial": 5, "reorder_point": 1, "order_quantity": 5, "lead_time": hour},
+        ),
+        "staff": ("resource_pool", {"capacity": 1}),
+        "fault": ("failure", {"target": "till", "time_to_failure": hour, "time_to_repair": hour}),
+        "exit": ("sink", {}),
+    }
+    components = [
+        {"id": ident, "type": kind, "params": {**params, **change.get(ident, {})}}
+        for ident, (kind, params) in given.items()
+    ]
+    links = [("arrivals.out", "till.in"), ("till.out", "store.in"), ("store.out", "exit.in")]
+    with pytest.raises(RunIssue) as raised:
+        run(newest(model_document(components, links, length="10 s")))
+    issue = raised.value.issue
+    assert issue.component == component and f"'{setting}' of '{component}'" in issue.message
+
+
+def test_a_short_time_that_the_clock_can_tell_is_left_to_run() -> None:
+    """A till that opens and closes every ms ends its run as it did."""
+    assert run(rota("0.0005 s", "0.001 s")) is not None
