@@ -6,12 +6,12 @@
 import { GaugeIcon, SlidersHorizontalIcon, TargetIcon } from "@phosphor-icons/react";
 import type { Edit, Issue, LinearConstraint, Model, Variable } from "../../../api/types";
 import { usePicked } from "../../busy";
+import { CommitInput, FieldIssues, saidOf, unsetId } from "../../CommitInput";
 import { pointer } from "../../model";
 import { own } from "../../own";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import { type Change, changeKind } from "../../review";
 import type { RowKeys } from "../../rows";
-import { CommitInput, FieldIssues, saidOf, unsetId } from "../../SettingFields";
 import { AddButton, GhostRows, MarkCell, markOf, RemoveButton, TableBox } from "../../tables";
 import { isToFillIn } from "../../toFillIn";
 import { type FieldName, type PlanRows, planField } from "../../waiting";

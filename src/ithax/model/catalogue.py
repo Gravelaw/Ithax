@@ -57,6 +57,8 @@ __all__ = [
     "SettingKind",
     "SettingSpec",
     "component_metrics",
+    "item_types",
+    "measure_kind",
     "output_ports",
 ]
 
@@ -162,6 +164,9 @@ class BlockType:
     # The measure that each of these settings adds when it is given (spec 2 "Percentiles";
     # #819): a server's `wait_target` its `wait.within_target`.
     metrics_if: Mapping[str, str] = MappingProxyType({})
+    # The measures also reported for each of the item types a `types` setting names, as
+    # `<type>.<measure>` (spec 2 "Item types"; #1164), where the component reports them at all.
+    metrics_by_type: tuple[str, ...] = ()
     # The format minor that added the type, as a setting's `since` (`assemble`, #354).
     since: str | None = None
 
@@ -170,13 +175,24 @@ class BlockType:
         return next((spec for spec in self.settings if spec.name == name), None)
 
 
+def item_types(settings: Mapping[str, object]) -> tuple[str, ...]:
+    """The names of the item types that a server or a sink tells apart (spec 2 "Item types";
+    #1164)."""
+    types = settings.get("types")
+    each = types.get("each") if isinstance(types, Mapping) else None
+    return tuple(each) if isinstance(each, Mapping) else ()
+
+
 def component_metrics(block: BlockType, settings: Mapping[str, object]) -> tuple[str, ...]:
     """The metric names after ``<component id>.`` of a component of ``block`` with these
     ``settings``: its type's, then those of ``metrics_if`` whose setting is given, then for
     each entry of its ``metrics_from`` setting (a population's states) the entry with each
-    stepped statistic (spec 5 "Statistic definitions"; #439)."""
+    stepped statistic (spec 5 "Statistic definitions"; #439); then, for each item type of its
+    `types`, those of ``metrics_by_type`` (#1164)."""
     given = (at for name, at in block.metrics_if.items() if settings.get(name) is not None)
-    metrics = (*block.metrics, *given)
+    metrics: tuple[str, ...] = (*block.metrics, *given)
+    typed = tuple(measure for measure in block.metrics_by_type if measure in metrics)
+    metrics += tuple(f"{name}.{measure}" for name in item_types(settings) for measure in typed)
     entries = settings.get(block.metrics_from) if block.metrics_from else None
     if not isinstance(entries, tuple):
         return metrics
@@ -326,7 +342,7 @@ _ATTRIBUTES = SettingSpec(
 
 # The wait, or the time in the system, that items should be within (spec 2 "Percentiles"; #819).
 _WAIT_TARGET = _time("wait_target", required=False, above_zero=True, since="23")
-_WITHIN_WAIT = MappingProxyType({"wait_target": "wait.within_target"})
+_SERVER_METRICS_IF = MappingProxyType({"wait_target": "wait.within_target", "types": "state.setup"})
 
 # How long an item waits before it leaves (spec 2 "Reneging"; #353, D11).
 _PATIENCE = SettingSpec(
@@ -343,6 +359,45 @@ _LEARNING_RATE = SettingSpec(
     exclusive_minimum=True,
     maximum=1,
     since="19",
+)
+
+
+def _optional_time(name: str) -> SettingSpec:
+    return SettingSpec(name, SettingKind.DISTRIBUTION, False, dimension=Dimension.TIME)
+
+
+def _item_types(
+    of_type: tuple[SettingSpec, ...], of_all: tuple[SettingSpec, ...] = ()
+) -> SettingSpec:
+    """The item types a block tells apart by an attribute (spec 2 "Item types"; #1164):
+    ``of_type`` is what each has beside its number, ``of_all`` what holds for all."""
+    each = SettingSpec(
+        "type",
+        SettingKind.OBJECT,
+        True,
+        fields=(SettingSpec("equals", SettingKind.NUMBER, True), *of_type),
+    )
+    return SettingSpec(
+        "types",
+        SettingKind.OBJECT,
+        False,
+        fields=(
+            SettingSpec("attribute", SettingKind.IDENTIFIER, True),
+            *of_all,
+            SettingSpec("each", SettingKind.OBJECT, True, values=each),
+        ),
+        since="23",
+    )
+
+
+# A server's service times and set-ups by item type (#1164).
+_SERVER_TYPES = _item_types(
+    (
+        _optional_time("service"),
+        _optional_time("setup"),
+        SettingSpec("setup_after", SettingKind.OBJECT, False, values=_optional_time("set-up")),
+    ),
+    (_optional_time("setup"),),
 )
 
 # Units of a pool absent for whole shifts (spec 2 "Absenteeism"; #782). A schedule's shifts
@@ -429,13 +484,17 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     _PRIORITY,
                     _LEARNING_RATE,
                     _WAIT_TARGET,
+                    _SERVER_TYPES,
                 ),
                 metrics=_SERVER_METRICS,
-                metrics_if=_WITHIN_WAIT,
+                metrics_if=_SERVER_METRICS_IF,
+                metrics_by_type=(*_spread("wait"), "wait.within_target"),
                 description=(
                     "Items wait in the server's own queue, then hold one unit of capacity for one "
                     "service time; with learning_rate, each doubling of the services started "
-                    "multiplies the service time by that rate."
+                    "multiplies the service time by that rate; with types, each type of item, "
+                    "told by an attribute, has its own service time, and a unit is set up when "
+                    "it goes from one type to another."
                 ),
             ),
             BlockType(
@@ -513,7 +572,7 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                     "discarded",
                     "reneged",
                 ),
-                metrics_if=_WITHIN_WAIT,
+                metrics_if=MappingProxyType({"wait_target": "wait.within_target"}),
                 description=("A standalone buffer, for use ahead of a batch or branch."),
             ),
             BlockType(
@@ -710,10 +769,22 @@ PROCESS_TYPES: Mapping[str, BlockType] = MappingProxyType(
                 inputs=("in",),
                 outputs=(),
                 outputs_from=None,
-                settings=(_time("time_target", required=False, above_zero=True, since="23"),),
+                settings=(
+                    _time("time_target", required=False, above_zero=True, since="23"),
+                    _item_types(()),
+                ),
                 metrics_if=MappingProxyType({"time_target": "cycle_time.within_target"}),
                 metrics=("throughput", *_spread("cycle_time"), "count", "items"),
-                description=("Removes the item and records its statistics."),
+                metrics_by_type=(
+                    "throughput",
+                    *_spread("cycle_time"),
+                    "count",
+                    "cycle_time.within_target",
+                ),
+                description=(
+                    "Removes the item and records its statistics, with types also for each type "
+                    "of item."
+                ),
             ),
         )
     }
@@ -958,6 +1029,7 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         "scheduled_fraction": MeasureKind.NUMBER,
         "utilization.working": MeasureKind.NUMBER,
         "state.working": MeasureKind.NUMBER,
+        "state.setup": MeasureKind.NUMBER,
         "state.blocked": MeasureKind.NUMBER,
         "state.waiting": MeasureKind.NUMBER,
         "state.down": MeasureKind.NUMBER,
@@ -973,6 +1045,12 @@ MEASURE_KINDS: Mapping[str, MeasureKind] = MappingProxyType(
         **dict.fromkeys(MODEL_METRICS, MeasureKind.NUMBER),
     }
 )
+
+
+def measure_kind(measure: str) -> MeasureKind | None:
+    """What a ``process`` measure is measured in, one of an item type's as the measure itself
+    (``bread.wait.mean``; #1164); ``None`` for one that is not known."""
+    return MEASURE_KINDS.get(measure) or MEASURE_KINDS.get(measure.partition(".")[2])
 
 
 class FieldKind(Enum):

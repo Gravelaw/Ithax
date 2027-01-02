@@ -105,6 +105,23 @@ describe("the headline of a comparison", () => {
     );
   });
 
+  it("counts an item type's part once, and names it where it alone is told apart (issue 1164)", () => {
+    const even: Record<string, Row> = {
+      "exit.throughput": [RATE, RATE, false],
+      "exit.bread.throughput": [RATE / 2, RATE / 4],
+      "exit.cake.throughput": [RATE / 2, (3 * RATE) / 4],
+      "exit.cycle_time.mean": [480, 480, false],
+    };
+    expect(comparison(options(even), [])).not.toMatch(/fewer|finishes/);
+    const waits = {
+      "till.wait.mean": [60, 60, false] as Row,
+      "till.bread.wait.mean": [60, 30] as Row,
+    };
+    expect(comparison(options({ ...even, ...waits }), [])).toMatch(
+      /cuts the average wait \(bread\) at till/,
+    );
+  });
+
   it("gives a cause only for the station it names", () => {
     const cause = ", because weld is the bottleneck: busy 90% of the time.";
     expect(comparison(options({ "weld.wait.mean": [900, 600] }), [WELD])).toContain(cause);

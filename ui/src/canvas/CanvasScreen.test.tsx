@@ -1324,6 +1324,41 @@ describe("the properties panel", () => {
     await waitFor(() => expect(node("kit").querySelectorAll(".port.target")).toHaveLength(1));
   });
 
+  it("gives each item type its number, its time and its set-ups (issue 1164)", {
+    timeout: 20_000,
+  }, async () => {
+    const { fake, service, toolbar, user } = renderCanvas({ model: coffeeShop() });
+    await select(user, "till");
+    const types = screen.getByRole("group", { name: "Item types (optional)" });
+    await user.type(within(types).getByRole("textbox", { name: "Attribute" }), "product{Enter}");
+    await settled(toolbar);
+    for (const name of ["bread", "cake"]) {
+      const add = within(types).getByRole("textbox", { name: "Add to types" });
+      await user.type(add, `${name}{Enter}`);
+      await settled(toolbar);
+    }
+    expect(service.component("till")?.params.types).toEqual({
+      attribute: "product",
+      each: { bread: { equals: 1 }, cake: { equals: 2 } },
+    });
+    const cake = within(types).getByRole("group", { name: "cake" });
+    expect(within(cake).getByRole("textbox", { name: "When the attribute is" })).toHaveValue("2");
+    const menu = within(cake).getByRole("combobox", { name: "Add a set-up time of cake after" });
+    expect(within(menu).queryByRole("option", { name: "cake" })).toBeNull();
+    await user.selectOptions(menu, "bread");
+    await settled(toolbar);
+    expect(sentEdits(fake).at(-1)).toEqual([
+      {
+        edit: "set_setting",
+        id: "till",
+        path: "/types/each/cake/setup_after",
+        value: { bread: { dist: "constant", value: "1 min" } },
+      },
+    ]);
+    expect(within(cake).getByRole("group", { name: "bread" })).toBeVisible();
+    expect(within(cake).queryByRole("combobox", { name: /^Add a set-up/ })).toBeNull();
+  });
+
   it("opens on the settings, and lists above them only what no field shows (issue 596)", async () => {
     const model = coffeeShop();
     model.components?.push({ id: "shelf", type: "store", params: {}, ui: { x: 0, y: 200 } });

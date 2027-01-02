@@ -1,9 +1,9 @@
 /** The fields for a place and a size, which say in numbers what a drag does. */
 
 import { useId, useState } from "react";
+import { CommitInput } from "./CommitInput";
 import type { Box } from "./graph/box";
 import { readNumber } from "./model";
-import { CommitInput } from "./SettingFields";
 import type { FieldName } from "./waiting";
 
 function Pair<Name extends string>({

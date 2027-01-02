@@ -5,7 +5,7 @@
 
 import { asWritten } from "../api/optionNames";
 import type { Estimate, Finding, Summary } from "../api/types";
-import { figures, isDetail, metricPhrase } from "./display";
+import { figures, isDetail, isOfItemType, metricPhrase } from "./display";
 import { type Units, unitsOf } from "./measureUnits";
 import {
   bestSettingOf,
@@ -30,11 +30,14 @@ const LOSSES = [".discarded", ".reneged"];
 /** The share of what is finished from which more or fewer finished, or more lost, counts. */
 const NOTABLE = 0.01;
 
-const endsWith = (name: string, ends: readonly string[]) => ends.some((end) => name.endsWith(end));
+const hasEnd = (name: string, ends: readonly string[]) => ends.some((end) => name.endsWith(end));
+/** An item type's measure is a part of its block's, so it is not counted beside it (issue 1164). */
+const endsWith = (name: string, ends: readonly string[]) =>
+  !isOfItemType(name) && hasEnd(name, ends);
 
 const firstOf = (items: readonly Item[], ends: readonly string[]) =>
   ends
-    .map((end) => items.find(({ name }) => name.endsWith(end)))
+    .map((end) => items.find(({ name }) => endsWith(name, [end])))
     .find((item) => item !== undefined);
 
 /** Each option's estimates by metric. */
@@ -424,7 +427,8 @@ function changeOf(
   const other =
     chosen ??
     firstOf(apart, STATION) ??
-    apart.find(({ name }) => !endsWith(name, [...SHARES, ...LOSSES, ...FINISHED]));
+    apart.find(({ name }) => !hasEnd(name, [...SHARES, ...LOSSES, ...FINISHED])) ??
+    apart.find(({ name }) => isOfItemType(name));
   const overall = wholeText(option, main, separate, little);
   if (other === undefined) {
     return main.length > 0

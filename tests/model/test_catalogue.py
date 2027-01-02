@@ -125,6 +125,8 @@ SETTINGS = [
     ("server", "wait_target", SettingKind.QUANTITY, False),
     ("queue", "wait_target", SettingKind.QUANTITY, False),
     ("sink", "time_target", SettingKind.QUANTITY, False),
+    ("server", "types", SettingKind.OBJECT, False),
+    ("sink", "types", SettingKind.OBJECT, False),
     ("delay", "time", SettingKind.DISTRIBUTION, True),
     ("branch", "routes", SettingKind.IDENTIFIER, True),
     ("branch", "rule", SettingKind.IDENTIFIER, True),
@@ -177,7 +179,7 @@ def test_settings_table_is_complete() -> None:
     assert declared == {(t, s) for t, s, _, _ in SETTINGS}
     # `unbatch`: settings "none".
     assert PROCESS_TYPES["unbatch"].settings == ()
-    assert [setting.name for setting in PROCESS_TYPES["sink"].settings] == ["time_target"]
+    assert [setting.name for setting in PROCESS_TYPES["sink"].settings] == ["time_target", "types"]
 
 
 @pytest.mark.parametrize(("type_name", "setting", "kind", "required"), SETTINGS)
@@ -406,6 +408,8 @@ def test_every_measure_has_a_kind() -> None:
         for block in PROCESS_TYPES.values()
         for metric in (*block.metrics, *block.metrics_if.values())
     }
+    of_types = {name for block in PROCESS_TYPES.values() for name in block.metrics_by_type}
+    assert of_types <= measures
     assert set(MEASURE_KINDS) == measures | set(MODEL_METRICS)
 
 

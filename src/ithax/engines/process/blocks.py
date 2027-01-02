@@ -38,10 +38,10 @@ target's ``accepts()`` is always read against what it holds.
 
 Random numbers come only from the component's own stream (spec 1 "Random streams"): a
 source draws each interarrival time after creating an item, a server draws each service
-time when that service starts, a delay draws each time when the item arrives, a
-``probability`` branch draws once per item when it arrives, and a store draws each lead
-time when it places the order; a pool with ``absenteeism`` draws the units absent at the
-start of each shift.
+time when that service starts (and then, with ``types``, the set-up before it), a delay
+draws each time when the item arrives, a ``probability`` branch draws once per item when it
+arrives, and a store draws each lead time when it places the order; a pool with
+``absenteeism`` draws the units absent at the start of each shift.
 
 Settings arrive as the process adapter's engine input holds them
 (``ithax.engines.process.translate``): SI floats, whole numbers, words, and distributions
@@ -65,8 +65,9 @@ import simpy
 
 from ithax.engines.process.arrivals import DEFAULT_PERIOD_S, OpenClock, RateSchedule, floated
 from ithax.engines.process.clock import delay_until, event_at, exact
+from ithax.engines.process.item_types import ItemType, ServerTypes, TypeResults
+from ithax.engines.process.samplers import sampler_from_json
 from ithax.engines.process.statistics import Tally, TimeWeighted, Window
-from ithax.model.distributions import Sampler, sampler_from_numbers
 from ithax.model.exact import reported
 
 __all__ = [
@@ -288,22 +289,6 @@ class Context:
     window: Window
     wip: TimeWeighted
     transfers: Transfers = field(default_factory=Transfers)
-
-
-# The keys of a distribution object that are not named fields.
-_DIST_KEYS = frozenset({"dist", "values"})
-
-
-def sampler_from_json(distribution: Mapping[str, Any]) -> Sampler:
-    """The sampler of a distribution as the engine input holds it: ``dist``, its named
-    fields as SI floats, and ``values`` for an ``empirical``."""
-    fields = {name: float(value) for name, value in distribution.items() if name not in _DIST_KEYS}
-    values = distribution.get("values")
-    return sampler_from_numbers(
-        str(distribution["dist"]),
-        fields,
-        [float(value) for value in values] if values is not None else None,
-    )
 
 
 def _nothing() -> None:
@@ -574,6 +559,12 @@ class _Hold:
     #: below 1 has touched it, so no rounding loses it (reviews of PR #390).
     work: float | Fraction = 0.0
     since: float = 0.0
+    #: With item types (#1164): the item's, what its unit served before, whether the unit is
+    #: being set up, and the service that follows.
+    kind: ItemType | None = None
+    before: ItemType | None = None
+    setting_up: bool = False
+    service: float = 0.0
 
 
 class _HoldTime:
@@ -721,13 +712,15 @@ class Units(Block):
         """The units that hold an item and have not failed."""
         return self.busy
 
-    def shares(self, waiting: float | None = None) -> dict[str, float]:
+    def shares(self, waiting: float | None = None, setup: float | None = None) -> dict[str, float]:
         """The share of the units' time in each state, over every unit and the whole period,
         so that they add up to 1; ``waiting`` is the integral of the units whose item waits for
-        a pool."""
+        a pool, ``setup`` that of the units that are being set up."""
         total = self.capacity * self.context.window.period
         blocked = self.stuck_units.integral()
         spent = {"working": self.busy_units.integral() - blocked, "blocked": blocked}
+        if setup is not None:
+            spent |= {"working": spent["working"] - setup, "setup": setup}
         if waiting is not None:
             spent |= {"waiting": waiting, "down": self.down_units.integral()}
         spent["off_shift"] = self.off_units.integral()
@@ -872,7 +865,10 @@ class Server(Units):
     (spec 2 "Failure").
 
     With ``learning_rate`` the n-th service the server starts takes its drawn time times
-    n^b (spec 2 "Learning curve"; ``_learned``)."""
+    n^b (spec 2 "Learning curve"; ``_learned``).
+
+    With ``types`` an item's service time follows its type, and its unit is first set up when
+    it served another type before (spec 2 "Item types"; ``ServerTypes``)."""
 
     outputs = ("out",)
 
@@ -910,6 +906,17 @@ class Server(Units):
         self.waiting_units = TimeWeighted(self.context.window)
         self.waits = Tally(self.context.window.reached(settings.get("wait_target")))
         self.patience = _Patience(self, settings.get("patience"))
+        self._setup_types(settings)
+
+    def _setup_types(self, settings: Mapping[str, Any]) -> None:
+        self.setting_up = TimeWeighted(self.context.window)
+        self.types: ServerTypes | None = None
+        self.by_type: TypeResults | None = None
+        types = settings.get("types")
+        if types is not None:
+            target = self.context.window.reached(settings.get("wait_target"))
+            self.types = ServerTypes(types, self.service, self.capacity)
+            self.by_type = TypeResults(types, lambda: Tally(target))
 
     def in_use(self) -> int:
         return self.held
@@ -975,6 +982,9 @@ class Server(Units):
         self.held += 1
         self._seized += 1
         hold = _Hold(item, self._seized)
+        if self.types is not None and self.by_type is not None:
+            hold.kind = self.types.of(self.by_type.name(item.attributes))
+            hold.before = self.types.take(hold.kind)
         if self._slow_free and free <= len(self._slow_free):  # no free full-speed unit
             hold.slow = self._slow_free.popleft()
             hold.slow.hold = hold
@@ -1018,6 +1028,8 @@ class Server(Units):
         now = self.now
         if self.context.window.observes(now):
             self.waits.observe(now - hold.item.arrived)
+            if self.by_type is not None and hold.kind is not None:
+                self.by_type.observe(hold.kind.name, now - hold.item.arrived)
         self.busy += 1
         self.busy_units.set(now, self.busy)
         self._started += 1
@@ -1025,9 +1037,16 @@ class Server(Units):
         hold.state = "serving"
         self._serving[hold.started] = hold
         self.track()
-        work = self.service(self.rng)
+        service = self.service if hold.kind is None else hold.kind.service
+        work = service(self.rng)
         if self.learning is not None:
             work = _learned(work, self._started, self.learning)
+        if self.types is not None and hold.kind is not None:
+            setup = self.types.setup(hold.before, hold.kind, self.rng)
+            if setup > 0.0:
+                hold.setting_up, hold.service = True, work
+                self.setting_up.add(now, 1)
+                work = setup
         self._serve(hold, work)
 
     def _serve(self, hold: _Hold, work: float | Fraction) -> None:
@@ -1055,6 +1074,11 @@ class Server(Units):
         self.context.env.timeout(duration).callbacks.append(done)
 
     def _end(self, hold: _Hold) -> None:
+        if hold.setting_up:  # its unit is ready: the service follows at once
+            hold.setting_up = False
+            self.setting_up.add(self.now, -1)
+            self._serve(hold, hold.service)
+            return
         # The item leaves before its unit is released (spec 2 "Blocking"); a refused item
         # keeps the unit until it moves.
         del self._serving[hold.started]
@@ -1081,6 +1105,8 @@ class Server(Units):
             self.held -= 1
             self.busy -= 1
             self.busy_units.set(self.now, self.busy)
+        if self.types is not None and hold.kind is not None:
+            (self.types.stop_held if hold.broken else self.types.give)(hold.kind)
         if hold.slow is not None:  # the slowed unit is free again, or stopped while free
             hold.slow.hold = None
             if hold.broken:
@@ -1116,6 +1142,7 @@ class Server(Units):
         """One unit fails now (spec 2 "Failure")."""
         idle = self._idle()
         self.failed += 1
+        held = len(self._broken)
         if idle > 0:  # a free unit fails: a slowed one only if none is at full speed
             if idle <= len(self._slow_free):
                 self._stop(self._slow_free.popleft())
@@ -1129,6 +1156,8 @@ class Server(Units):
             self._break(self._done.pop(max(self._done)))
         elif self._reserving:
             self._break(self._reserving.pop(max(self._reserving)))
+        if self.types is not None and len(self._broken) == held:
+            self.types.stop_free()
         self.track_failures()
 
     def _break(self, hold: _Hold) -> None:
@@ -1140,6 +1169,8 @@ class Server(Units):
         if hold.state != "reserved":
             self.busy -= 1
             self.busy_units.set(self.now, self.busy)
+        if hold.setting_up:
+            self.setting_up.add(self.now, -1)
         self._stuck_as_broken(hold, 1)
 
     def _stuck_as_broken(self, hold: _Hold, change: int) -> None:
@@ -1158,6 +1189,8 @@ class Server(Units):
         if hold.state != "reserved":
             self.busy += 1
             self.busy_units.set(self.now, self.busy)
+        if hold.setting_up:
+            self.setting_up.add(self.now, 1)
         self._stuck_as_broken(hold, -1)
 
     def _stop(self, slow: _Slow) -> None:
@@ -1169,6 +1202,8 @@ class Server(Units):
         """The failed unit that failed first is repaired now; the item it held goes on."""
         before = self.available
         self.failed -= 1
+        if self.types is not None and not self._broken:
+            self.types.mend()
         if self._broken:
             hold = self._broken.popleft()
             self._mend(hold)
@@ -1270,7 +1305,11 @@ class Server(Units):
             "queue_length.mean": self.queue_length.mean(),
             "queue_length.max": self.queue_length.maximum(),
             "reneged": self.patience.rate(),
-            **self.shares(self.waiting_units.integral()),
+            **self.shares(
+                self.waiting_units.integral(),
+                None if self.by_type is None else self.setting_up.integral(),
+            ),
+            **({} if self.by_type is None else self.by_type.metrics("wait")),
         }
 
     def levels(self) -> dict[str, float]:
@@ -2099,7 +2138,10 @@ class Sink(Block):
     def configure(self, settings: Mapping[str, Any]) -> None:
         self.count = 0
         self.items = 0
-        self.cycle_times = Tally(self.context.window.reached(settings.get("time_target")))
+        target = self.context.window.reached(settings.get("time_target"))
+        self.cycle_times = Tally(target)
+        types = settings.get("types")
+        self.by_type = None if types is None else TypeResults(types, lambda: Tally(target))
 
     def receive(self, item: Item) -> None:
         now = self.now
@@ -2109,6 +2151,8 @@ class Sink(Block):
             self.count += 1
             self.items += items
             self.cycle_times.observe(now - item.created)
+            if self.by_type is not None:
+                self.by_type.observe(self.by_type.name(item.attributes), now - item.created)
 
     def metrics(self) -> dict[str, float]:
         return {
@@ -2116,7 +2160,17 @@ class Sink(Block):
             **self.cycle_times.metrics("cycle_time"),
             "count": float(self.count),
             "items": float(self.items),
+            **self._type_metrics(),
         }
+
+    def _type_metrics(self) -> dict[str, float]:
+        if self.by_type is None:
+            return {}
+        metrics = self.by_type.metrics("cycle_time")
+        for name, count in self.by_type.counts.items():
+            metrics[f"{name}.count"] = float(count)
+            metrics[f"{name}.throughput"] = count / self.context.window.period
+        return metrics
 
 
 #: The block types the process adapter runs, by spec 2 type name.

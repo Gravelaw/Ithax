@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import type { Issue } from "../api/types";
 import { useUnclaimed } from "../issues/claims";
 import { issue } from "../test/fakes";
-import { FieldIssues } from "./SettingFields";
+import { FieldIssues } from "./CommitInput";
 
 const FIELD = issue("X001", "Of a field.", "/components/0/params/capacity");
 const BLOCK = issue("X002", "Of the block.", "/components/0");

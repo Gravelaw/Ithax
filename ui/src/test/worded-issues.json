@@ -754,7 +754,18 @@
     {
       "base": "process",
       "set": {
-        "/components/1/params/colour": "red"
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {
+            "bread": {
+              "equals": 1
+            },
+            "cake": {
+              "equals": 2,
+              "colour": 1
+            }
+          }
+        }
       },
       "remove": [],
       "issues": [
@@ -762,9 +773,9 @@
           "code": "E121",
           "severity": "error",
           "component": "till",
-          "path": "/components/1/params/colour",
-          "message": "Component 'till' has an unknown setting 'colour'.",
-          "hint": "Remove 'colour' or correct its spelling. The settings of a server are: capacity, service, queue_capacity, discipline, pool, patience, priority_attribute, learning_rate, wait_target."
+          "path": "/components/1/params/types/each/cake/colour",
+          "message": "In the type of 'cake' in the 'each' of the 'types' setting of 'till', the key 'colour' is unknown.",
+          "hint": "Remove 'colour'. The keys allowed here are: equals, service, setup, setup_after."
         }
       ]
     },
@@ -4683,6 +4694,360 @@
           "path": "/tables/cost/values/north/city",
           "message": "In table 'cost' at 'city', 'four' is text, but a plain number with no unit is expected.",
           "hint": "Write a plain number, as in 3."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {
+            "bread": {
+              "equals": 1
+            },
+            "cake": {
+              "equals": 2
+            }
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/types/attribute",
+          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {}
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each",
+          "message": "The 'types' of 'till' have no entry in 'each'; they need at least one type.",
+          "hint": "Add a type and its number, as in {\"bread\": {\"equals\": 1}}, or remove 'types'."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/types/attribute",
+          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "each": {
+            "bread": {}
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/attribute",
+          "message": "In the 'types' setting of 'till', the required key 'attribute' is missing.",
+          "hint": "Add 'attribute'."
+        },
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/bread/equals",
+          "message": "In the type of 'bread' in the 'each' of the 'types' setting of 'till', the required key 'equals' is missing.",
+          "hint": "Add 'equals'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {
+            "Rye bread": {
+              "equals": 1
+            },
+            "cake": {
+              "equals": 2
+            },
+            "bun": {
+              "equals": 2
+            }
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E111",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/Rye bread",
+          "message": "An item type of 'till' is 'Rye bread', which is not a valid identifier: an identifier starts with a lower-case letter from a to z and holds only lower-case letters, digits and underscores, 64 characters at most.",
+          "hint": "Use lower-case letters, digits and '_', starting with a letter, as in 'till_2'."
+        },
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/bun/equals",
+          "message": "The item type 'bun' of 'till' is told by the number 2, as 'cake' already is.",
+          "hint": "Give each type its own number."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/types/attribute",
+          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "setup": {
+            "dist": "constant",
+            "value": "-3 min"
+          },
+          "each": {
+            "bread": {
+              "equals": "one",
+              "service": {
+                "dist": "constant",
+                "value": "2 kg"
+              }
+            },
+            "cake": {
+              "equals": 2,
+              "setup": {
+                "dist": "constant",
+                "value": 4
+              }
+            }
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/bread/equals",
+          "message": "In the 'equals' of the type of 'bread' in the 'each' of the 'types' setting of 'till', 'one' is text, but a plain number with no unit is expected.",
+          "hint": "Write a plain number, as in 3."
+        },
+        {
+          "code": "E140",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/bread/service/value",
+          "message": "In the 'value' field of the 'service' of the type of 'bread' in the 'each' of the 'types' setting of 'till', '2 kg' has the wrong kind of unit: a time is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        },
+        {
+          "code": "E123",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/cake/setup/value",
+          "message": "In the 'value' field of the 'setup' of the type of 'cake' in the 'each' of the 'types' setting of 'till', 4 is a plain number, but a time with a unit is expected.",
+          "hint": "Write a number, one space and one of the units s, min, h or d, as in '1.5 min'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {
+            "bread": {
+              "equals": 1,
+              "setup_after": {
+                "bread": {
+                  "dist": "constant",
+                  "value": "1 min"
+                },
+                "pie": {
+                  "dist": "constant",
+                  "value": "1 min"
+                }
+              }
+            },
+            "cake": {
+              "equals": 2,
+              "colour": 1
+            }
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/cake/colour",
+          "message": "In the type of 'cake' in the 'each' of the 'types' setting of 'till', the key 'colour' is unknown.",
+          "hint": "Remove 'colour'. The keys allowed here are: equals, service, setup, setup_after."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {
+            "cake": {
+              "equals": 2,
+              "setup_after": {
+                "bread": {
+                  "dist": "constant",
+                  "value": "-1 min"
+                }
+              }
+            },
+            "bread": {
+              "equals": 1
+            }
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E160",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/cake/setup_after/bread/value",
+          "message": "The 'value' of the 'constant' distribution in the set-up of 'bread' in the 'setup_after' of the type of 'cake' in the 'each' of the 'types' setting of 'till' is -1 min; a time cannot be below zero, and every sample below zero would be set to 0 s.",
+          "hint": "Use a 'value' of 0 s or more."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/types/attribute",
+          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {
+            "cake": {
+              "equals": 2,
+              "service": {
+                "dist": "exponential",
+                "mean": "20 min"
+              }
+            }
+          }
+        },
+        "/components/1/params/service/mean": "30 min"
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W201",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1",
+          "message": "The mean arrival rate at 'till' (12 per hour) times its mean service time (20 min, that of its quickest item type) is 4, which is at least its mean available capacity of 0.9836 (under schedule 'rota', failure 'jams'), and its queue is unlimited, so the queue will grow without limit.",
+          "hint": "Raise the 'capacity' of 'till' and of the shifts in schedule 'rota' together, shorten its service time, or send less work to it."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/types/attribute",
+          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/1/params/types": {
+          "attribute": "product",
+          "each": {
+            "bread": {
+              "equals": 1,
+              "setup_after": {
+                "bread": {
+                  "dist": "constant",
+                  "value": "1 min"
+                },
+                "pie": {
+                  "dist": "constant",
+                  "value": "1 min"
+                }
+              }
+            },
+            "cake": {
+              "equals": 2
+            }
+          }
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/bread/setup_after/bread",
+          "message": "The 'setup_after' of the item type 'bread' of 'till' has a key 'bread', which is the type itself.",
+          "hint": "A unit that goes on with the same type needs no set-up: remove it."
+        },
+        {
+          "code": "E121",
+          "severity": "error",
+          "component": "till",
+          "path": "/components/1/params/types/each/bread/setup_after/pie",
+          "message": "The 'setup_after' of the item type 'bread' of 'till' has a key 'pie', which is not one of its item types.",
+          "hint": "Name the type made before, one of the item types: 'bread' or 'cake'."
+        },
+        {
+          "code": "W501",
+          "severity": "warning",
+          "component": "till",
+          "path": "/components/1/params/types/attribute",
+          "message": "No source gives the attribute 'product' that the 'types' of 'till' name, so every item reads it as 0.",
+          "hint": "Add 'product' to a source's 'attributes', or correct its spelling."
         }
       ]
     }

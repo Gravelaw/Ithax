@@ -1,0 +1,37 @@
+[
+  {
+    "metric": "exit.throughput",
+    "value": 0.0017094017094017094,
+    "method": "three_se",
+    "source": "By hand: with items always waiting, each takes the machine its own service and the set-up from the one before it, and the types are drawn independently with shares 1/2, 1/4, 1/4. Mean service 0.5 x 4 + 0.25 x 6 + 0.25 x 8 = 5.5 min; mean set-up, over the pairs that differ, 1/8 x (a to b 6 + a to c 8 + b to a 2 + c to a 10) + 1/16 x (b to c 12 + c to b 4) = 4.25 min; so 9.75 min an item. One item each 585 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit.a.throughput",
+    "value": 0.0008547008547008547,
+    "method": "three_se",
+    "source": "By hand: with items always waiting, each takes the machine its own service and the set-up from the one before it, and the types are drawn independently with shares 1/2, 1/4, 1/4. Mean service 0.5 x 4 + 0.25 x 6 + 0.25 x 8 = 5.5 min; mean set-up, over the pairs that differ, 1/8 x (a to b 6 + a to c 8 + b to a 2 + c to a 10) + 1/16 x (b to c 12 + c to b 4) = 4.25 min; so 9.75 min an item. Half of them are a.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit.c.throughput",
+    "value": 0.00042735042735042735,
+    "method": "three_se",
+    "source": "By hand: with items always waiting, each takes the machine its own service and the set-up from the one before it, and the types are drawn independently with shares 1/2, 1/4, 1/4. Mean service 0.5 x 4 + 0.25 x 6 + 0.25 x 8 = 5.5 min; mean set-up, over the pairs that differ, 1/8 x (a to b 6 + a to c 8 + b to a 2 + c to a 10) + 1/16 x (b to c 12 + c to b 4) = 4.25 min; so 9.75 min an item. A quarter of them are c.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "machine.state.setup",
+    "value": 0.4358974358974359,
+    "method": "three_se",
+    "source": "By hand: with items always waiting, each takes the machine its own service and the set-up from the one before it, and the types are drawn independently with shares 1/2, 1/4, 1/4. Mean service 0.5 x 4 + 0.25 x 6 + 0.25 x 8 = 5.5 min; mean set-up, over the pairs that differ, 1/8 x (a to b 6 + a to c 8 + b to a 2 + c to a 10) + 1/16 x (b to c 12 + c to b 4) = 4.25 min; so 9.75 min an item. The machine is set up 4.25/9.75 of the time.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "machine.state.working",
+    "value": 0.5641025641025641,
+    "method": "three_se",
+    "source": "By hand: with items always waiting, each takes the machine its own service and the set-up from the one before it, and the types are drawn independently with shares 1/2, 1/4, 1/4. Mean service 0.5 x 4 + 0.25 x 6 + 0.25 x 8 = 5.5 min; mean set-up, over the pairs that differ, 1/8 x (a to b 6 + a to c 8 + b to a 2 + c to a 10) + 1/16 x (b to c 12 + c to b 4) = 4.25 min; so 9.75 min an item. It works 5.5/9.75 of the time.",
+    "milestone": "M24"
+  }
+]

@@ -1,0 +1,137 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Set-ups between random types, benchmark",
+    "description": "Spec 2 benchmark set-ups (#1164): a machine that always has items waiting makes types a, b and c at random, half of them a, and is set up between two that differ for a time that depends on both."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "orders",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "constant",
+          "value": "5 min"
+        },
+        "attributes": {
+          "product": {
+            "dist": "empirical",
+            "values": [
+              1,
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "machine",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "constant",
+          "value": "8 min"
+        },
+        "types": {
+          "attribute": "product",
+          "setup": {
+            "dist": "constant",
+            "value": "10 min"
+          },
+          "each": {
+            "a": {
+              "equals": 1,
+              "service": {
+                "dist": "constant",
+                "value": "4 min"
+              },
+              "setup_after": {
+                "b": {
+                  "dist": "constant",
+                  "value": "2 min"
+                }
+              }
+            },
+            "b": {
+              "equals": 2,
+              "service": {
+                "dist": "constant",
+                "value": "6 min"
+              },
+              "setup_after": {
+                "a": {
+                  "dist": "constant",
+                  "value": "6 min"
+                },
+                "c": {
+                  "dist": "constant",
+                  "value": "4 min"
+                }
+              }
+            },
+            "c": {
+              "equals": 3,
+              "setup": {
+                "dist": "constant",
+                "value": "12 min"
+              },
+              "setup_after": {
+                "a": {
+                  "dist": "constant",
+                  "value": "8 min"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {
+        "types": {
+          "attribute": "product",
+          "each": {
+            "a": {
+              "equals": 1
+            },
+            "b": {
+              "equals": 2
+            },
+            "c": {
+              "equals": 3
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "orders.out",
+      "to": "machine.in"
+    },
+    {
+      "from": "machine.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1165
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

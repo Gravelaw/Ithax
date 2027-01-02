@@ -941,12 +941,30 @@ def _service_mean(model: Model, server: Component, case: _Case) -> Fraction | No
     ``learning_rate`` below 1 it is 0, which the times fall towards however long the first
     (#781): such a server loads neither itself nor its pool, but what else loads the pool, or
     a capacity of 0, still grows a queue (review of PR 869)."""
-    service = server.settings["service"]
-    assert isinstance(service, Distribution)
     learns = _learns(model, server, case)
     if learns is not False:
         return None if learns is None else Fraction(0)
-    return _mean(model, service, Dimension.TIME, case)
+    least, one = _type_means(model, server, case)
+    return least if one else None
+
+
+def _type_means(model: Model, server: Component, case: _Case) -> tuple[Fraction | None, bool]:
+    """The least mean service time of a server's item types, ``None`` when one cannot be known,
+    and whether it is the mean of every item: how many come of each type is not worked out, and
+    set-ups come on top of it (#1164)."""
+    service = server.settings["service"]
+    assert isinstance(service, Distribution)
+    means = [_mean(model, service, Dimension.TIME, case)]
+    types = server.settings.get("types")
+    each = types["each"] if isinstance(types, Mapping) else {}
+    assert isinstance(each, Mapping)
+    for entry in each.values():
+        assert isinstance(entry, Mapping)
+        own = entry.get("service")
+        if isinstance(own, Distribution):
+            means.append(_mean(model, own, Dimension.TIME, case))
+    known = [mean for mean in means if mean is not None]
+    return min(known) if len(known) == len(means) else None, len(set(means)) == 1
 
 
 def _learns(model: Model, server: Component, case: _Case) -> bool | None:
@@ -1086,6 +1104,10 @@ def _load_issue(
         return None
     capacity = _mean_capacity(model, graph, component, case)
     mean = _service_mean(model, component, case)
+    of_types = ""
+    if mean is None and _learns(model, component, case) is False:
+        mean = _type_means(model, component, case)[0]
+        of_types = ", that of its quickest item type"
     if capacity is None or mean is None or not _overloaded(rate * mean, capacity[0], case):
         return None
     name = _quote(component.id)
@@ -1094,8 +1116,8 @@ def _load_issue(
         "W201",
         ("components", index),
         f"The mean arrival rate at {name} ({_rate_text(rate)}) times its mean "
-        f"service time ({_duration(mean)}{learnt}) is {_figures(rate * mean)}, which is at least "
-        f"{_capacity_text(graph, component, capacity[0])}, and its queue is "
+        f"service time ({_duration(mean)}{learnt}{of_types}) is {_figures(rate * mean)}, "
+        f"which is at least {_capacity_text(graph, component, capacity[0])}, and its queue is "
         f"unlimited, so the queue will grow without limit{case.text}.",
         f"{_more_capacity(model, graph, component, case)}, shorten its service time, or send "
         "less work to it.",
@@ -1493,9 +1515,9 @@ _ATTRIBUTE_READERS = {
 
 
 def unknown_attribute_issues(model: Model) -> list[Issue]:
-    """W501 (#358) for a ``priority_attribute`` or a branch's ``attribute`` that no source
-    gives: every item reads it as 0, so a priority serves first in first out and a branch
-    sends every item down the route that matches 0, else its last route."""
+    """W501 (#358) for a ``priority_attribute``, a branch's ``attribute`` or that of item types
+    (#1164) that no source gives: every item reads it as 0, so a priority serves first in first
+    out and a branch sends every item down the route that matches 0, else its last route."""
     given = {
         str(name)
         for component in model.components
@@ -1504,18 +1526,29 @@ def unknown_attribute_issues(model: Model) -> list[Issue]:
     }
     issues: list[Issue] = []
     for index, component in enumerate(model.components):
-        setting, word, name_setting = _ATTRIBUTE_READERS.get(component.type, ("", "", ""))
-        name = component.settings.get(name_setting) if setting else None
-        if component.settings.get(setting) != word or not isinstance(name, str) or name in given:
-            continue
-        issues.append(
+        issues += [
             _issue(
                 "W501",
-                ("components", index, "params", name_setting),
-                f"No source gives the attribute {_quote(name)} that the '{name_setting}' of "
-                f"{_quote(component.id)} names, so every item reads it as 0.",
+                ("components", index, "params", *at),
+                f"No source gives the attribute {_quote(name)} that the '{at[0]}' of "
+                f"{_quote(component.id)} {'name' if at[0] == 'types' else 'names'}, so every "
+                "item reads it as 0.",
                 f"Add {_quote(name)} to a source's 'attributes', or correct its spelling.",
                 component.id,
             )
-        )
+            for at, name in _attributes_read(component)
+            if name not in given
+        ]
     return issues
+
+
+def _attributes_read(component: Component) -> list[tuple[tuple[str, ...], str]]:
+    """The attributes of an item that a block reads, each with the setting that names it."""
+    read: list[tuple[tuple[str, ...], object]] = []
+    setting, word, name_setting = _ATTRIBUTE_READERS.get(component.type, ("", "", ""))
+    if setting and component.settings.get(setting) == word:
+        read.append(((name_setting,), component.settings.get(name_setting)))
+    types = component.settings.get("types")
+    if isinstance(types, Mapping):
+        read.append((("types", "attribute"), types["attribute"]))
+    return [(at, name) for at, name in read if isinstance(name, str)]

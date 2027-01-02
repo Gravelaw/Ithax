@@ -18,6 +18,7 @@ import { IssueList, ServiceProblem } from "../components/ServiceProblem";
 import { useUnclaimed } from "../issues/claims";
 import { wordsOf } from "../issues/issueWords";
 import { KeepingContext, lock, RowKeysContext, useBusy } from "./busy";
+import { CommitInput, FieldIssues } from "./CommitInput";
 import type { GraphNotation } from "./graph/types";
 import {
   components,
@@ -36,13 +37,7 @@ import { PlaceFields, SizeFields } from "./PlaceFields";
 import type { EditPlan } from "./plans";
 import { BlockReview, ReviewList } from "./ReviewParts";
 import type { Change } from "./review";
-import {
-  CommitInput,
-  type FieldActions,
-  type FieldContext,
-  FieldIssues,
-  SettingField,
-} from "./SettingFields";
+import { type FieldActions, type FieldContext, SettingField } from "./SettingFields";
 import { byLook } from "./toFillIn";
 import { UnsetMark } from "./Unset";
 import { blockCommit, blockField } from "./waiting";

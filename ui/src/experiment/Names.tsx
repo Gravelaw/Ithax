@@ -5,8 +5,8 @@
 import { PlusIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type FormEvent, useContext, useId, useRef, useState } from "react";
 import { KeepingContext } from "../canvas/busy";
+import { CommitInput } from "../canvas/CommitInput";
 import { type NameRefusal, nameRefusal } from "../canvas/identifiers";
-import { CommitInput } from "../canvas/SettingFields";
 import type { FieldName } from "../canvas/waiting";
 
 function Refused({

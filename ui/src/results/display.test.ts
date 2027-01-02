@@ -9,11 +9,13 @@ import {
   dayTimeValue,
   figures,
   inUnit,
+  isOfItemType,
   isShare,
   meanText,
   metricWords,
   noiseAmong,
   onDay,
+  ownerWords,
   percent,
   planNumber,
   quantity,
@@ -111,6 +113,23 @@ describe("readable units and times (#96)", () => {
   });
 });
 
+describe("an item type's measures (issue 1164)", () => {
+  it.each([
+    ["exit.bread.throughput", true],
+    ["exit.wait.wait.mean", true],
+    ["till.wait.mean", false],
+    ["till.state.working", false],
+    ["till.utilization", false],
+    ["people.sick.final", false],
+  ])("%s is one: %s", (metric, isOne) => {
+    expect(isOfItemType(metric)).toBe(isOne);
+  });
+
+  it("name the type after the block", () => {
+    expect([ownerWords("till"), ownerWords("till.bread")]).toEqual(["till", "till (bread)"]);
+  });
+});
+
 describe("metric names in words (#91)", () => {
   it.each([
     ["till.wait.mean", "till: average wait"],
@@ -127,6 +146,9 @@ describe("metric names in words (#91)", () => {
     ["model.wip", "whole model: items in the system"],
     ["till.queue_length", "till: queue length"],
     ["plain", "plain"],
+    // An item type's (issue 1164).
+    ["till.bread.wait.mean", "till: average wait (bread)"],
+    ["exit.wait.count", "exit: items finished (wait)"],
     // A name on Object.prototype is not a statistic (review of PR #46).
     ["till.constructor", "till: constructor"],
   ])("%s reads %s", (metric, words) => {

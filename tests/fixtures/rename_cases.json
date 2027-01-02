@@ -313,6 +313,64 @@
           "dimension": "time",
           "minimum": 0,
           "exclusive_minimum": true
+        },
+        {
+          "name": "types",
+          "kind": "object",
+          "required": false,
+          "fields": [
+            {
+              "name": "attribute",
+              "kind": "identifier",
+              "required": true
+            },
+            {
+              "name": "setup",
+              "kind": "distribution",
+              "required": false,
+              "dimension": "time"
+            },
+            {
+              "name": "each",
+              "kind": "object",
+              "required": true,
+              "values": {
+                "name": "type",
+                "kind": "object",
+                "required": true,
+                "fields": [
+                  {
+                    "name": "equals",
+                    "kind": "number",
+                    "required": true
+                  },
+                  {
+                    "name": "service",
+                    "kind": "distribution",
+                    "required": false,
+                    "dimension": "time"
+                  },
+                  {
+                    "name": "setup",
+                    "kind": "distribution",
+                    "required": false,
+                    "dimension": "time"
+                  },
+                  {
+                    "name": "setup_after",
+                    "kind": "object",
+                    "required": false,
+                    "values": {
+                      "name": "set-up",
+                      "kind": "distribution",
+                      "required": false,
+                      "dimension": "time"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -325,6 +383,35 @@
           "dimension": "time",
           "minimum": 0,
           "exclusive_minimum": true
+        },
+        {
+          "name": "types",
+          "kind": "object",
+          "required": false,
+          "fields": [
+            {
+              "name": "attribute",
+              "kind": "identifier",
+              "required": true
+            },
+            {
+              "name": "each",
+              "kind": "object",
+              "required": true,
+              "values": {
+                "name": "type",
+                "kind": "object",
+                "required": true,
+                "fields": [
+                  {
+                    "name": "equals",
+                    "kind": "number",
+                    "required": true
+                  }
+                ]
+              }
+            }
+          ]
         }
       ]
     },

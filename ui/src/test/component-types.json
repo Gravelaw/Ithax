@@ -40,7 +40,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "transition": {
     "type": "transition",
@@ -83,7 +84,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "stock": {
     "type": "stock",
@@ -109,6 +111,7 @@
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
     "metrics_if": {},
+    "metrics_by_type": [],
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
       "functions": [
@@ -156,6 +159,7 @@
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
     "metrics_if": {},
+    "metrics_by_type": [],
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
       "functions": [
@@ -189,6 +193,7 @@
     ],
     "metrics": ["value.final", "value.max", "value.min", "value.time_of_max", "value.mean"],
     "metrics_if": {},
+    "metrics_by_type": [],
     "expression": {
       "grammar": "Text. Numbers; the ids of stocks, flows and auxiliaries; parameters written $id; and time, in the model's time_unit from 0. Operators + - * / ^ (^ binds to the right) and parentheses. A comparison stands only as the first argument of if_then_else.",
       "functions": [
@@ -251,7 +256,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "stop": {
     "type": "stop",
@@ -328,7 +334,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "vehicle": {
     "type": "vehicle",
@@ -422,7 +429,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "source": {
     "type": "source",
@@ -516,13 +524,14 @@
       }
     ],
     "metrics": ["created", "discarded"],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "server": {
     "type": "server",
     "domain": "process",
     "engine": "simpy",
-    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate.",
+    "description": "Items wait in the server's own queue, then hold one unit of capacity for one service time; with learning_rate, each doubling of the services started multiplies the service time by that rate; with types, each type of item, told by an attribute, has its own service time, and a unit is set up when it goes from one type to another.",
     "inputs": ["in"],
     "outputs": ["out"],
     "outputs_from": null,
@@ -589,6 +598,64 @@
         "dimension": "time",
         "minimum": 0,
         "exclusive_minimum": true
+      },
+      {
+        "name": "types",
+        "kind": "object",
+        "required": false,
+        "fields": [
+          {
+            "name": "attribute",
+            "kind": "identifier",
+            "required": true
+          },
+          {
+            "name": "setup",
+            "kind": "distribution",
+            "required": false,
+            "dimension": "time"
+          },
+          {
+            "name": "each",
+            "kind": "object",
+            "required": true,
+            "values": {
+              "name": "type",
+              "kind": "object",
+              "required": true,
+              "fields": [
+                {
+                  "name": "equals",
+                  "kind": "number",
+                  "required": true
+                },
+                {
+                  "name": "service",
+                  "kind": "distribution",
+                  "required": false,
+                  "dimension": "time"
+                },
+                {
+                  "name": "setup",
+                  "kind": "distribution",
+                  "required": false,
+                  "dimension": "time"
+                },
+                {
+                  "name": "setup_after",
+                  "kind": "object",
+                  "required": false,
+                  "values": {
+                    "name": "set-up",
+                    "kind": "distribution",
+                    "required": false,
+                    "dimension": "time"
+                  }
+                }
+              ]
+            }
+          }
+        ]
       }
     ],
     "metrics": [
@@ -612,8 +679,17 @@
       "state.idle"
     ],
     "metrics_if": {
-      "wait_target": "wait.within_target"
-    }
+      "wait_target": "wait.within_target",
+      "types": "state.setup"
+    },
+    "metrics_by_type": [
+      "wait.mean",
+      "wait.p50",
+      "wait.p90",
+      "wait.p95",
+      "wait.max",
+      "wait.within_target"
+    ]
   },
   "delay": {
     "type": "delay",
@@ -634,7 +710,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "branch": {
     "type": "branch",
@@ -693,7 +770,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "queue": {
     "type": "queue",
@@ -761,7 +839,8 @@
     ],
     "metrics_if": {
       "wait_target": "wait.within_target"
-    }
+    },
+    "metrics_by_type": []
   },
   "batch": {
     "type": "batch",
@@ -791,7 +870,8 @@
       }
     ],
     "metrics": ["wait.mean", "wait.p50", "wait.p90", "wait.p95", "wait.max"],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "unbatch": {
     "type": "unbatch",
@@ -805,7 +885,8 @@
     "metrics_from": null,
     "settings": [],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "assemble": {
     "type": "assemble",
@@ -832,7 +913,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "store": {
     "type": "store",
@@ -896,7 +978,8 @@
       }
     ],
     "metrics": ["stock.mean", "stockouts", "orders", "queue_length.mean", "queue_length.max"],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "resource_pool": {
     "type": "resource_pool",
@@ -942,7 +1025,8 @@
       }
     ],
     "metrics": ["utilization", "state.working", "state.blocked", "state.off_shift", "state.idle"],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "schedule": {
     "type": "schedule",
@@ -1001,7 +1085,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "opening_hours": {
     "type": "opening_hours",
@@ -1056,7 +1141,8 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "failure": {
     "type": "failure",
@@ -1137,13 +1223,14 @@
       }
     ],
     "metrics": [],
-    "metrics_if": {}
+    "metrics_if": {},
+    "metrics_by_type": []
   },
   "sink": {
     "type": "sink",
     "domain": "process",
     "engine": "simpy",
-    "description": "Removes the item and records its statistics.",
+    "description": "Removes the item and records its statistics, with types also for each type of item.",
     "inputs": ["in"],
     "outputs": [],
     "outputs_from": null,
@@ -1157,6 +1244,35 @@
         "dimension": "time",
         "minimum": 0,
         "exclusive_minimum": true
+      },
+      {
+        "name": "types",
+        "kind": "object",
+        "required": false,
+        "fields": [
+          {
+            "name": "attribute",
+            "kind": "identifier",
+            "required": true
+          },
+          {
+            "name": "each",
+            "kind": "object",
+            "required": true,
+            "values": {
+              "name": "type",
+              "kind": "object",
+              "required": true,
+              "fields": [
+                {
+                  "name": "equals",
+                  "kind": "number",
+                  "required": true
+                }
+              ]
+            }
+          }
+        ]
       }
     ],
     "metrics": [
@@ -1171,6 +1287,16 @@
     ],
     "metrics_if": {
       "time_target": "cycle_time.within_target"
-    }
+    },
+    "metrics_by_type": [
+      "throughput",
+      "cycle_time.mean",
+      "cycle_time.p50",
+      "cycle_time.p90",
+      "cycle_time.p95",
+      "cycle_time.max",
+      "count",
+      "cycle_time.within_target"
+    ]
   }
 }

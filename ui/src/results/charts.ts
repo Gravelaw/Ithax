@@ -16,6 +16,7 @@ import {
   isShare,
   meanText,
   metricWords,
+  ownerWords,
   planNumber,
   type RateUnit,
   timeUnit,
@@ -101,7 +102,7 @@ export function barGroups(scenarios: readonly Scenario[], units: Units): BarGrou
       heading: share ? "Busy share" : "Average wait",
       symbol,
       verb,
-      components,
+      components: components.map(ownerWords),
       scenarios: scenarios.map((scenario) => scenario.id),
       values: scenarios.map((scenario) =>
         components.map((component) => {

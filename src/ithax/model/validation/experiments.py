@@ -10,9 +10,9 @@ from fractions import Fraction
 from types import MappingProxyType
 
 from ithax.model.catalogue import (
-    MEASURE_KINDS,
     MeasureKind,
     component_metrics,
+    measure_kind,
 )
 from ithax.model.domain import domains
 from ithax.model.issues import Issue
@@ -157,7 +157,7 @@ def _zone_issues(model: Model, search: Search, at: tuple[Segment, ...], name: st
             )
         ]
     metric = next((o.metric for o in model.objectives if o.id == search.objective), None)
-    kind = None if metric is None else MEASURE_KINDS.get(metric.partition(".")[2])
+    kind = None if metric is None else measure_kind(metric.partition(".")[2])
     if kind is None or _value_fits(zone, kind):
         return []
     return [
@@ -463,7 +463,7 @@ def _measure_kind(measure: str, domain: str) -> MeasureKind | None:
     of an extension's domain (#604)."""
     if domains()[domain].stepped:
         return MeasureKind.TIME if measure.endswith(".time_of_max") else MeasureKind.NUMBER
-    return MEASURE_KINDS.get(measure)
+    return measure_kind(measure)
 
 
 def _metric_problem(metric: str, by_id: Mapping[str, Component], domain: str) -> str | None:

@@ -55,6 +55,7 @@ import type {
 import { useFileDrop } from "../app/fileDrop";
 import type { Route } from "../app/router";
 import { lock, useBusy } from "../canvas/busy";
+import { FieldIssues } from "../canvas/CommitInput";
 import { distributionSlots } from "../canvas/distributionSlots";
 import { ModelScreen, type ModelWrites, useDraft, useSchema } from "../canvas/ModelFrame";
 import {
@@ -69,7 +70,6 @@ import {
 import { notationOf } from "../canvas/notations/registry";
 import { own } from "../canvas/own";
 import { sameValue } from "../canvas/review";
-import { FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession } from "../canvas/session";
 import { Chart } from "../charts/Chart";
 import { fieldsText, histogramData, histogramOption, rounded } from "../charts/histogram";

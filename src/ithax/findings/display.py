@@ -48,6 +48,7 @@ _FRACTIONS = (
     ".scheduled_fraction",
     ".within_target",
     ".state.working",
+    ".state.setup",
     ".state.blocked",
     ".state.waiting",
     ".state.down",
@@ -187,6 +188,7 @@ STATISTICS: dict[str, str] = {
     "availability": "availability",
     "scheduled_fraction": "scheduled share",
     "state.working": "share of time working",
+    "state.setup": "share of time in set-up",
     "state.blocked": "share of time blocked",
     "state.waiting": "share of time waiting for the pool",
     "state.down": "share of time down",
@@ -211,6 +213,15 @@ STATISTICS: dict[str, str] = {
 }
 
 
+def _statistic_words(statistic: str) -> str:
+    """A statistic in words; one of an item type's has the type after it, as in "average wait
+    (bread)" (#1164)."""
+    kind, _, measure = statistic.partition(".")
+    if statistic not in STATISTICS and measure in STATISTICS:
+        return f"{STATISTICS[measure]} ({kind})"
+    return STATISTICS.get(statistic, statistic.replace(".", " ").replace("_", " "))
+
+
 def metric_phrase(metric: str, name: str | None = None) -> str:
     """A metric in a sentence, as the interface's ``metricPhrase`` writes it: its statistic,
     then "at" its component ("the average wait at till"); a whole-model metric has no place
@@ -219,5 +230,5 @@ def metric_phrase(metric: str, name: str | None = None) -> str:
     component, dot, statistic = metric.partition(".")
     if not dot:
         return metric
-    words = STATISTICS.get(statistic, statistic.replace(".", " ").replace("_", " "))
+    words = _statistic_words(statistic)
     return f"the {words}" if component == "model" else f"the {words} at {name or component}"
