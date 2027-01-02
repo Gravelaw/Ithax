@@ -228,6 +228,9 @@ def _valueless(
             if limit.expression is not None and (why := no_value(limit.expression)):
                 yield ("constraints", number), f"constraint {_quote(limit.id)}", why
                 break
+    for number, goal in enumerate(program.trade_off.goals if program.trade_off else ()):
+        if goal.expression is not None and (why := no_value(goal.expression)):
+            yield ("trade_off", "objectives", number), f"goal {_quote(goal.id)}", why
 
 
 def _scenario_issues(model: Model) -> list[Issue]:
@@ -337,6 +340,10 @@ def _expression_variable_issues(declared: IndexedProgram, known: set[str]) -> li
     holders += [
         (("constraints", index), f"constraint {_quote(item.id)}", item.expression)
         for index, item in enumerate(declared.constraints)
+    ]
+    holders += [
+        (("trade_off", "objectives", index), f"goal {_quote(goal.id)}", goal.expression)
+        for index, goal in enumerate(declared.trade_off.goals if declared.trade_off else ())
     ]
     issues: list[Issue] = []
     # One by its own id is over sets: the loader has checked that each has a member there.

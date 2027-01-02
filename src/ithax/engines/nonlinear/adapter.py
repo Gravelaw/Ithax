@@ -22,7 +22,10 @@ driver once more with the feasibility tolerance ``STRICT`` when one is broken, a
 ``PlanBroken`` (E524) when one still is, and when the limits leave plans and the goal none that is
 best.
 
-A model with scenarios is solved once more for each (``ithax.engines.optimize.scenarios``, #835).
+A model with a ``trade_off`` is solved again for each point of its front (#1160;
+``ithax.engines.nonlinear.trade_off``), from the program that ``write_plan`` keeps as
+``program.json``. A model with scenarios is solved once more for each
+(``ithax.engines.optimize.scenarios``, #835).
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from typing import Any, TypeAlias
 
 from ithax.engines.adapter import CancelToken, Capabilities, Progress, Results
 from ithax.engines.features import unsupported
+from ithax.engines.optimize.nodes import node_of
 from ithax.engines.optimize.plan_check import (
     PLAN_TOLERANCE,
     PlanBroken,
@@ -49,6 +53,7 @@ from ithax.engines.optimize.plan_check import (
     row_scale,
 )
 from ithax.engines.optimize.scenarios import PlanAdapter
+from ithax.engines.optimize.translate import read_input, write_input
 from ithax.engines.optimize.values import clean, is_tight
 from ithax.engines.time_limit import LAST, SHARE, NoPlanInTime, comes_first
 from ithax.files import atomic_write, remove
@@ -75,6 +80,9 @@ STRICT_INPUT_FILE = Path("input-strict.json")
 #: model's own settings, which the results name.
 TIMED_INPUT_FILE = Path("input-timed.json")
 STRICT = 1e-9
+#: The program of a model with a ``trade_off``, and the front found (#1160).
+PROGRAM_FILE = Path("program.json")
+TRADE_OFF_FILE = Path("output") / "trade-off.json"
 #: The driver's standard error, written to a file so a full pipe cannot stall it (review of
 #: PR #381); its tail goes into the error when the driver fails.
 LOG_FILE = Path("driver.log")
@@ -114,17 +122,6 @@ def status_of(status: str, solutions: int) -> str | None:
     return None
 
 
-def _node(expression: Expression) -> JsonValue:
-    """``expression`` as the driver's JSON node."""
-    if expression.kind == "number":
-        return float(expression.number or 0)
-    if expression.kind == "variable":
-        return {"variable": expression.name}
-    if len(expression.args) == 1 and expression.kind not in ("sum", "product"):
-        return {expression.kind: _node(expression.args[0])}
-    return {expression.kind: [_node(arg) for arg in expression.args]}
-
-
 def _expression(linear: Mapping[str, int | float], expression: Expression | None) -> JsonValue:
     """The sum of ``linear``'s terms and ``expression``: one driver node (0 for none)."""
     parts: list[JsonValue] = [
@@ -132,7 +129,7 @@ def _expression(linear: Mapping[str, int | float], expression: Expression | None
         for name, coefficient in linear.items()
     ]
     if expression is not None:
-        parts.append(_node(expression))
+        parts.append(node_of(expression))
     return {"sum": parts} if parts else 0.0
 
 
@@ -248,6 +245,19 @@ def _slack(op: str, activity: float | None, rhs: float) -> float | None:
     return clean(-abs(activity - rhs), rhs)
 
 
+def slacks_of(given: Mapping[str, Any], found: Mapping[str, Any]) -> dict[str, float | None]:
+    """The room each row of the input ``given`` leaves at the plan ``found``, in the model's own
+    numbers."""
+    slacks = {}
+    for item in given["constraints"]:
+        activity = found["activities"].get(item["name"])
+        if activity is None and found["activities"]:  # as SCIP has none for 0 * log(0)
+            activity = worth(item["expression"], found["values"])
+        slack = _slack(item["op"], activity, item["rhs"])
+        slacks[item["name"]] = None if slack is None else slack / item.get("scale", 1.0)
+    return slacks
+
+
 #: A node of the driver's input: a number, or one operation with its arguments.
 Node: TypeAlias = float | Mapping[str, Any]
 
@@ -318,7 +328,7 @@ class _Reading:
         return math.prod(map(self.of, factors))
 
 
-def _worth(node: Node, values: Mapping[str, float | None]) -> float | None:
+def worth(node: Node, values: Mapping[str, float | None]) -> float | None:
     """A driver node's value at a plan, ``None`` where it has none."""
     known = {name: value for name, value in values.items() if value is not None}
     try:
@@ -346,7 +356,7 @@ def _term(node: Node, reading: _Reading, whole: Set[str]) -> Term:
     return Term(1.0, reading.of(node), exact)
 
 
-def _planned(found: Mapping[str, Any]) -> bool:
+def planned(found: Mapping[str, Any]) -> bool:
     """Whether the driver's answer has a plan to report."""
     return status_of(found["status"], found["solutions"]) in ("optimal", "feasible")
 
@@ -365,7 +375,7 @@ def _goal_holds(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
     return _rows_hold(given, found, [row])
 
 
-def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
+def sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
     """Whether the plan of the driver's answer meets every bound and row of the input at the
     values reported, and its goal is what SCIP says (#853). A plan with an infinite value is not
     judged."""
@@ -375,7 +385,7 @@ def _sound(given: Mapping[str, Any], found: Mapping[str, Any]) -> bool:
 def _rows_hold(
     given: Mapping[str, Any], found: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]
 ) -> bool:
-    values = _reported(given["types"], found["values"])
+    values = reported(given["types"], found["values"])
     known = {name: value for name, value in values.items() if value is not None}
     if len(known) != len(values):
         return True
@@ -404,7 +414,7 @@ def _all_hold(rows: Sequence[Mapping[str, Any]], reading: _Reading, whole: Set[s
     )
 
 
-def _reported(
+def reported(
     types: Mapping[str, str], values: Mapping[str, float | None]
 ) -> dict[str, float | None]:
     """The driver's values as the results give them: whole variables rounded, others cleaned."""
@@ -422,8 +432,8 @@ def _capped(limits: Mapping[str, float], seconds: float) -> dict[str, float]:
     return {**limits, "time_limit": max(0.0, kept)}
 
 
-def _out_of_time(found: Mapping[str, Any]) -> bool:
-    return found["status"] == "timelimit" and not _planned(found)
+def out_of_time(found: Mapping[str, Any]) -> bool:
+    return found["status"] == "timelimit" and not planned(found)
 
 
 def _timed(workdir: Path, limit_s: float | None) -> Path:
@@ -455,14 +465,17 @@ class ScipAdapter(PlanAdapter):
         )
 
     def validate(self, model: Model) -> list[Issue]:
-        """Checks beyond the common ones: E523 for each feature SCIP does not solve, a
-        ``trade_off`` (review of PR #381: it was dropped). Every expression node spec 1
-        allows is one SCIP takes (E520 refuses the rest)."""
+        """Checks beyond the common ones: E523 for each feature SCIP does not solve. Every
+        expression node spec 1 allows is one SCIP takes (E520 refuses the rest)."""
         return unsupported(model, "scip")
 
     def write_plan(self, program: LinearProgram, folder: Path) -> None:
-        """Writes the driver's input to ``folder/input.json``."""
+        """Writes the driver's input to ``folder/input.json``, and the program of a model with a
+        ``trade_off`` beside it."""
         atomic_write(folder / INPUT_FILE, encode_json(driver_input(program)))
+        remove(folder / PROGRAM_FILE)
+        if program.trade_off is not None:
+            write_input(program, folder, PROGRAM_FILE)
 
     def solve_plan(
         self,
@@ -475,29 +488,63 @@ class ScipAdapter(PlanAdapter):
         """Runs the driver on ``input.json`` until it ends or ``cancel`` is set; on a cancel
         it is stopped and nothing is written. A plan that breaks a limit is solved for once
         more, strictly (#787): ``PlanBroken`` when that one does too. ``RuntimeError`` when
-        the driver fails."""
+        the driver fails. Then the front of a model's ``trade_off``."""
         output = folder / OUTPUT_FILE
         remove(output)
+        remove(folder / TRADE_OFF_FILE)
         if cancel.is_set():
             return
         output.parent.mkdir(parents=True, exist_ok=True)
         on_progress(Progress(0.0, "Solving with SCIP"))
         started = time.monotonic()
-        found = self._solved(folder, _timed(folder, limit_s), cancel)
+        found = self._sound_plan(folder, on_progress, cancel, limit_s)
         if found is None:
             return
+        if planned(found) and (folder / PROGRAM_FILE).exists():
+            # Imported where it runs: they bring HiGHS in (#658).
+            from ithax.engines.nonlinear.trade_off import solver_in
+            from ithax.engines.optimize.front import trade_off
+            from ithax.engines.optimize.solver import DEADLINE
+
+            on_progress(Progress(0.5, "Solving for the other goals"))
+            program = read_input(folder, PROGRAM_FILE)
+            options: dict[str, object] = {}
+            if program.settings.time_limit is not None:
+                options["time_limit"] = float(program.settings.time_limit)
+            if limit_s is not None:
+                options[DEADLINE] = started + limit_s * LAST
+            solver = solver_in(folder, program, self._solved, cancel)
+            told = trade_off(program, options, cancel.is_set, solver)
+            if cancel.is_set():
+                return
+            atomic_write(folder / TRADE_OFF_FILE, encode_json(told))
+        atomic_write(output, encode_json(found))
+        on_progress(Progress(1.0, "Solved with SCIP"))
+
+    def _sound_plan(
+        self,
+        folder: Path,
+        on_progress: Callable[[Progress], None],
+        cancel: CancelToken,
+        limit_s: float | None,
+    ) -> dict[str, Any] | None:
+        """The driver's answer to ``input.json``, sound or with no plan; ``None`` on a cancel."""
+        started = time.monotonic()
+        found = self._solved(folder, _timed(folder, limit_s), cancel)
+        if found is None:
+            return None
         given = read_json_object_file(folder / INPUT_FILE)
         own = given.get("limits", {}).get("time_limit")
 
         def no_plan() -> NoPlanInTime:
             return NoPlanInTime(comes_first(own, limit_s, SHARE, time.monotonic() - started))
 
-        if _out_of_time(found):
+        if out_of_time(found):
             raise no_plan()
         elsewhere = found.get("without_goal")
         if elsewhere is not None and _rows_hold(given, elsewhere, given["constraints"]):
             raise PlanBroken("SCIP", endless=True)  # the limits leave plans, and none is best
-        if _planned(found) and not _sound(given, found):
+        if planned(found) and not sound(given, found):
             strict = {**given, "limits": {**given.get("limits", {}), "feasibility": STRICT}}
             if limit_s is not None:
                 left = limit_s * LAST - (time.monotonic() - started)
@@ -509,15 +556,14 @@ class ScipAdapter(PlanAdapter):
             except RuntimeError as error:  # SCIP can end in an error so strictly
                 raise PlanBroken("SCIP") from error
             if found is None:
-                return
-            if _out_of_time(found):
+                return None
+            if out_of_time(found):
                 raise no_plan()
             # The first solve found a plan, so none from the strict one proves nothing.
-            if not (_planned(found) and _sound(given, found)):
-                endless = _planned(found) and _rows_hold(given, found, given["constraints"])
+            if not (planned(found) and sound(given, found)):
+                endless = planned(found) and _rows_hold(given, found, given["constraints"])
                 raise PlanBroken("SCIP", endless=endless)
-        atomic_write(output, encode_json(found))
-        on_progress(Progress(1.0, "Solved with SCIP"))
+        return found
 
     def _solved(self, folder: Path, given: Path, cancel: CancelToken) -> dict[str, Any] | None:
         """The driver's output for the input file ``given``; ``None`` on a cancel."""
@@ -563,21 +609,15 @@ class ScipAdapter(PlanAdapter):
                 "constraints": {},
             }
             return Results(tables={}, warnings=[], solution={"status": status, **empty})
-        variables = _reported(given["types"], found["values"])
-        constraints = {}
-        for item in given["constraints"]:
-            activity = found["activities"].get(item["name"])
-            if activity is None and found["activities"]:  # as SCIP has none for 0 * log(0)
-                activity = _worth(item["expression"], found["values"])
-            slack = _slack(item["op"], activity, item["rhs"])
-            if slack is not None:
-                slack /= item.get("scale", 1.0)
-            constraints[item["name"]] = {
-                "tight": slack is not None and is_tight(slack),
-                "slack": slack,
-                "dual": None,
-            }
-        objective = found["objective"]
+        variables = reported(given["types"], found["values"])
+        constraints = {
+            name: {"tight": slack is not None and is_tight(slack), "slack": slack, "dual": None}
+            for name, slack in slacks_of(given, found).items()
+        }
+        # The goal at the plan as reported: SCIP's own value is of the plan before that.
+        objective = worth(given["objective"]["expression"], variables)
+        if objective is None:
+            objective = found["objective"]
         if objective is not None:
             objective /= given["objective"].get("scale", 1.0)
         solution: dict[str, Any] = {
@@ -588,4 +628,6 @@ class ScipAdapter(PlanAdapter):
             "variables": variables,
             "constraints": constraints,
         }
+        if (folder / TRADE_OFF_FILE).exists():
+            solution["trade_off"] = read_json_object_file(folder / TRADE_OFF_FILE)
         return Results(tables={}, warnings=[], solution=solution)

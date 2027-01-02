@@ -102,31 +102,19 @@ def test_each_engine_takes_or_refuses_each_feature(engine: str, feature: str) ->
         assert f"'{others[0]}'" in refused[0].hint
 
 
-def test_scip_refuses_a_trade_off_rather_than_dropping_it() -> None:
-    """Review of PR #381: SCIP solved the first objective alone and reported success."""
+def test_a_formula_with_several_goals_is_sent_to_scip() -> None:
+    """#596 (FRM-7): HiGHS said to use SCIP, and SCIP said to use HiGHS. Now SCIP takes both
+    (#1160), a formula of a goal of the trade-off too."""
     document = case("trade_off")
-    document["run"] = {"target": "local", "fidelity": "standard", "engine": "scip"}
-    issues = ScipAdapter().validate(load(document))
-    assert [(issue.code, issue.path) for issue in issues] == [("E523", "/trade_off")]
-    assert issues[0].message == "SCIP does not solve a 'trade_off' of several objectives."
-    assert "'highs'" in issues[0].hint
-
-
-@pytest.mark.parametrize("engine", sorted(SUPPORTED))
-def test_a_formula_with_several_goals_is_sent_to_no_engine(engine: str) -> None:
-    """#596 (FRM-7): HiGHS said to use SCIP, and SCIP said to use HiGHS."""
-    document = case("trade_off")
-    document["objective"] = {"sense": "minimize", "expression": {"variable": "x"}}
-    issues = [
-        issue
-        for issue in installed_adapters()[engine].validate(load(document))
-        if issue.code == "E523"
-    ]
-    assert len(issues) == 1
-    other = {"highs": "a 'trade_off' of several objectives", "scip": "a nonlinear 'expression'"}
-    assert issues[0].hint == f"No engine solves it together with {other[engine]} yet: " + (
-        "remove one of them."
-    )
+    document["format_version"] = "0.23"
+    goal = document["trade_off"]["objectives"][0]
+    del goal["linear"]
+    goal["expression"] = {"variable": "y"}
+    model = load(document)
+    (issue,) = installed_adapters()["highs"].validate(model)
+    assert (issue.code, issue.path) == ("E523", "/trade_off/objectives/0/expression")
+    assert issue.hint == "Set 'engine' in 'run' to 'scip', which solves it, or remove it."
+    assert installed_adapters()["scip"].validate(model) == []
 
 
 def test_every_key_of_an_optimization_model_is_core_or_a_feature() -> None:

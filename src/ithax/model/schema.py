@@ -316,11 +316,24 @@ def _holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[s
     return found
 
 
+def _goal_holders(document: Mapping[str, Any]) -> list[tuple[list[Segment], Mapping[str, Any]]]:
+    """Each goal of an ``optimization`` model's ``trade_off`` that is an object."""
+    trade_off = document.get("trade_off")
+    goals = trade_off.get("objectives") if isinstance(trade_off, dict) else None
+    if document.get("domain") != "optimization" or not isinstance(goals, list):
+        return []
+    return [
+        (["trade_off", "objectives", index], item)
+        for index, item in enumerate(goals)
+        if isinstance(item, dict)
+    ]
+
+
 def _linear_or_terms(document: Mapping[str, Any]) -> list[_Problem]:
     """E100 for an ``optimization`` constraint or objective with neither ``linear`` nor
     ``terms`` (spec 1 "Top-level keys"): ``linear`` is reported missing, as before 0.2."""
     issues: list[_Problem] = []
-    for at, holder in _holders(document):
+    for at, holder in [*_holders(document), *_goal_holders(document)]:
         if "linear" in holder or "terms" in holder or "expression" in holder:
             continue
         where = _describe(at, document, capital=True)
@@ -594,7 +607,7 @@ def _formula_places(document: Mapping[str, Any]) -> list[list[Segment]]:
     ]
     stack: list[tuple[list[Segment], object]] = [
         ([*at, "expression"], holder["expression"])
-        for at, holder in _holders(document)
+        for at, holder in [*_holders(document), *_goal_holders(document)]
         if "expression" in holder
     ]
     places: list[list[Segment]] = []
@@ -662,6 +675,11 @@ def _varied_places(document: Mapping[str, Any]) -> list[tuple[list[Segment], str
     places += [
         (at, "A parameter, a table or a sum over sets in an 'expression'")
         for at in _formula_places(document)
+    ]
+    places += [
+        ([*at, "expression"], "The 'expression' of a goal of a 'trade_off'")
+        for at, goal in _goal_holders(document)
+        if "expression" in goal
     ]
     places += _planning_places(document)
     held = ("variables", "constraints", "objective", "tables", "trade_off")

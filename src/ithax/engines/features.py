@@ -11,7 +11,7 @@ optimization adapter, and every key the schema allows an ``optimization`` model 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 from ithax.model.issues import Issue
 from ithax.model.model import IndexedProgram, Model
@@ -59,7 +59,7 @@ CORE_KEYS = frozenset(
 #: indexed model reaches both expanded, and SCIP takes the solver settings as its limits.
 SUPPORTED: Mapping[str, frozenset[str]] = {
     "highs": frozenset({"integer", "indexed", "trade_off", "solver"}),
-    "scip": frozenset({"integer", "indexed", "expression", "solver"}),
+    "scip": frozenset({"integer", "indexed", "expression", "trade_off", "solver"}),
 }
 
 _NAMES = {
@@ -78,6 +78,9 @@ def _expression_place(declared: IndexedProgram) -> tuple[str | int, ...] | None:
     for index, item in enumerate(declared.constraints):
         if item.expression is not None:
             return ("constraints", index, "expression")
+    for index, goal in enumerate(declared.trade_off.goals if declared.trade_off else ()):
+        if goal.expression is not None:
+            return ("trade_off", "objectives", index, "expression")
     return None
 
 
@@ -103,10 +106,6 @@ def features_used(model: Model) -> dict[str, tuple[str | int, ...]]:
     return {feature: used[feature] for feature in FEATURES if feature in used}
 
 
-def _engines(feature: str) -> list[str]:
-    return [name for name, features in SUPPORTED.items() if feature in features]
-
-
 def unsupported(model: Model, engine: str) -> list[Issue]:
     """E523 for each feature ``model`` uses that ``engine`` does not solve."""
     issues = []
@@ -115,16 +114,13 @@ def unsupported(model: Model, engine: str) -> list[Issue]:
     for feature, at in used.items():
         if feature in supported:
             continue
-        others: Sequence[str] = _engines(feature)
-        able = [name for name in others if SUPPORTED[name].issuperset(used)]
-        if able:
-            hint = f"Set 'engine' in 'run' to '{able[0]}', which solves it, or remove it."
-        elif others:
-            # Each engine would send the user to the other (#596).
-            lacks = next(one for one in used if one not in SUPPORTED[others[0]])
-            hint = f"No engine solves it together with {_NAMES[lacks]} yet: remove one of them."
-        else:
-            hint = "Remove it: no installed engine solves it."
+        # It solves the rest of the model too, or each would send the user to the other (#596).
+        able = [name for name, features in SUPPORTED.items() if features.issuperset(used)]
+        hint = (
+            f"Set 'engine' in 'run' to '{able[0]}', which solves it, or remove it."
+            if able
+            else "Remove it: no installed engine solves it."
+        )
         issues.append(
             Issue(
                 code="E523",

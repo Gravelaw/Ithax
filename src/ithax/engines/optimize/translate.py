@@ -16,7 +16,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from ithax.engines.optimize.nodes import expression_of, node_of
 from ithax.model.model import (
+    Expression,
     Goal,
     LinearConstraint,
     LinearObjective,
@@ -38,12 +40,21 @@ def _linear(linear: Mapping[str, int | float]) -> dict[str, float]:
     return {name: float(value) for name, value in linear.items()}
 
 
+def _formula(expression: Expression | None) -> dict[str, Any]:
+    """The key of a part's formula, where it has one (#1160)."""
+    return {} if expression is None else {"expression": node_of(expression)}
+
+
+def _read_formula(item: Mapping[str, Any]) -> Expression | None:
+    return expression_of(item["expression"]) if "expression" in item else None
+
+
 def _bound(value: int | float | None) -> float | None:
     return None if value is None else float(value)
 
 
-def write_input(program: LinearProgram, workdir: Path) -> Path:
-    """Writes ``program`` to ``workdir/input.json`` and returns the path.
+def write_input(program: LinearProgram, workdir: Path, name: Path = INPUT_FILE) -> Path:
+    """Writes ``program`` to ``workdir/input.json``, or ``name`` there, and returns the path.
     ``ValueError`` for one whose planning words are not written out (#1158)."""
     only_plain(program)
     document = {
@@ -59,6 +70,7 @@ def write_input(program: LinearProgram, workdir: Path) -> Path:
         "objective": {
             "sense": program.objective.sense,
             "linear": _linear(program.objective.linear),
+            **_formula(program.objective.expression),
         },
         "constraints": [
             {
@@ -66,6 +78,7 @@ def write_input(program: LinearProgram, workdir: Path) -> Path:
                 "linear": _linear(constraint.linear),
                 "op": constraint.op,
                 "rhs": float(constraint.rhs),
+                **_formula(constraint.expression),
             }
             for constraint in program.constraints
         ],
@@ -79,20 +92,25 @@ def write_input(program: LinearProgram, workdir: Path) -> Path:
             "method": program.trade_off.method,
             "points": program.trade_off.points,
             "goals": [
-                {"id": goal.id, "sense": goal.sense, "linear": _linear(goal.linear)}
+                {
+                    "id": goal.id,
+                    "sense": goal.sense,
+                    "linear": _linear(goal.linear),
+                    **_formula(goal.expression),
+                }
                 for goal in program.trade_off.goals
             ],
         }
     data = encode_json(document)
     workdir.mkdir(parents=True, exist_ok=True)
-    path = workdir / INPUT_FILE
+    path = workdir / name
     path.write_bytes(data)
     return path
 
 
-def read_input(workdir: Path) -> LinearProgram:
+def read_input(workdir: Path, name: Path = INPUT_FILE) -> LinearProgram:
     """The program ``write_input`` wrote to ``workdir``."""
-    document = read_json_object_file(workdir / INPUT_FILE)
+    document = read_json_object_file(workdir / name)
     return LinearProgram(
         variables=tuple(
             Variable(id=item["id"], type=item["type"], lower=item["lower"], upper=item["upper"])
@@ -101,6 +119,7 @@ def read_input(workdir: Path) -> LinearProgram:
         objective=LinearObjective(
             sense=document["objective"]["sense"],
             linear=MappingProxyType(dict(document["objective"]["linear"])),
+            expression=_read_formula(document["objective"]),
         ),
         constraints=tuple(
             LinearConstraint(
@@ -108,6 +127,7 @@ def read_input(workdir: Path) -> LinearProgram:
                 linear=MappingProxyType(dict(item["linear"])),
                 op=item["op"],
                 rhs=item["rhs"],
+                expression=_read_formula(item),
             )
             for item in document["constraints"]
         ),
@@ -122,7 +142,7 @@ def _trade_off(raw: Mapping[str, Any] | None) -> TradeOff | None:
     if raw is None:
         return None
     goals = tuple(
-        Goal(item["id"], item["sense"], MappingProxyType(dict(item["linear"])))
+        Goal(item["id"], item["sense"], MappingProxyType(dict(item["linear"])), _read_formula(item))
         for item in raw["goals"]
     )
     return TradeOff(method=raw["method"], goals=goals, points=raw["points"])

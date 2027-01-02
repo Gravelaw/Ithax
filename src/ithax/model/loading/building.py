@@ -1156,7 +1156,9 @@ class _Builder:
             for position, raw in enumerate(document.get("constraints", []))
             if (constraint := self.plan_constraint(position, raw, index)) is not None
         ]
-        trade_off = self.trade_off(document["trade_off"]) if "trade_off" in document else None
+        trade_off = (
+            self.trade_off(document["trade_off"], index) if "trade_off" in document else None
+        )
         settings = self.solver_settings(document.get("solver", {}))
         if (
             len(self.issues) != before
@@ -1290,7 +1292,7 @@ class _Builder:
                 mip_gap = float(gap)
         return SolverSettings(time_limit=time_limit, mip_gap=mip_gap)
 
-    def trade_off(self, raw: Mapping[str, Any]) -> TradeOff | None:
+    def trade_off(self, raw: Mapping[str, Any], index: _Index) -> TradeOff | None:
         """The ``trade_off`` (format 0.4; #349): its method, its goals beside ``objective``
         and its points per goal (5 when left out). E123 for a word or count out of its list
         or range; E521 for no goal, a goal id used twice or named ``objective``, or more
@@ -1309,7 +1311,7 @@ class _Builder:
                     "Take from 2 to 101 points along each goal.",
                 )
                 points = None
-        goals = self.goals(raw["objectives"])
+        goals = self.goals(raw["objectives"], index)
         if method is None or points is None or goals is None:
             return None
         if solve_count(method, len(goals) + 1, int(points)) > MAX_SOLVES:
@@ -1323,7 +1325,7 @@ class _Builder:
             return None
         return TradeOff(method, goals, int(points))  # type: ignore[arg-type]  # one of _METHODS
 
-    def goals(self, raw: Sequence[Mapping[str, Any]]) -> tuple[Goal, ...] | None:
+    def goals(self, raw: Sequence[Mapping[str, Any]], index: _Index) -> tuple[Goal, ...] | None:
         """The objectives of a ``trade_off`` beside ``objective``: at least one, each with
         its own id other than ``objective``."""
         at: Segments = ("trade_off", "objectives")
@@ -1350,9 +1352,10 @@ class _Builder:
             seen.add(item["id"])
             owner = f"goal {quoted(item['id'])}"
             sense = self.word(item["sense"], _SENSES, f"the 'sense' of {owner}", (*here, "sense"))
-            linear = self.linear(item["linear"], owner, here)
+            linear = self.linear(item.get("linear", {}), owner, here)
+            expression = read_expression(self, item, owner, here, (), index)
             if sense is not None and linear is not None:
-                goals.append(Goal(item["id"], sense, linear))  # type: ignore[arg-type]
+                goals.append(Goal(item["id"], sense, linear, expression))  # type: ignore[arg-type]
         return tuple(goals) if len(self.issues) == before else None
 
     def set_members(

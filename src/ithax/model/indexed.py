@@ -27,6 +27,7 @@ import itertools
 import math
 import operator
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from types import MappingProxyType
 
 from ithax.model.issues import MAX_NAME_SHOWN
@@ -371,5 +372,14 @@ def expand(program: IndexedProgram) -> LinearProgram:
         variables=variables,
         objective=objective,
         constraints=constraints,
-        trade_off=program.trade_off,
+        trade_off=program.trade_off
+        and replace(
+            program.trade_off,
+            goals=tuple(
+                replace(goal, expression=_written_out(program, goal.expression, {}, over))
+                if goal.expression
+                else goal
+                for goal in program.trade_off.goals
+            ),
+        ),
     )

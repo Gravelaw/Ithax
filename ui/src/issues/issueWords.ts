@@ -560,12 +560,6 @@ const ofNumbers: Write = ({ issue }) => ({
 
 const unsolved: Write = ({ parts, issue }) => {
   const what = parts[0] === "trade_off" ? "several goals" : "a formula";
-  if (/ together with /.test(issue.hint ?? "")) {
-    return {
-      text: "No solver in Ithax can take a formula together with several goals yet.",
-      hint: "Take one of them out of the model.",
-    };
-  }
   const [solver] = issue.message.split(" ");
   const other = /to '([^']+)'/.exec(issue.hint ?? "")?.[1];
   if (other === undefined || !/^(trade_off|objective|constraints)$/.test(parts[0] ?? ""))

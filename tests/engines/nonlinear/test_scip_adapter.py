@@ -20,8 +20,8 @@ from ithax.engines.nonlinear.adapter import (
     OUTPUT_FILE,
     STRICT_INPUT_FILE,
     ScipAdapter,
-    _sound,
     driver_input,
+    sound,
     status_of,
 )
 from ithax.engines.optimize.plan_check import PlanBroken
@@ -370,7 +370,7 @@ def test_a_cancel_during_the_second_solve_writes_nothing(
 
 
 @pytest.mark.parametrize(
-    ("node", "op", "rhs", "x", "sound"),
+    ("node", "op", "rhs", "x", "holds"),
     [
         ({"product": [2.0, X]}, ">=", 4.0, 2.0, True),
         ({"product": [X, X]}, ">=", 4.0, 1.9, False),
@@ -385,21 +385,21 @@ def test_a_cancel_during_the_second_solve_writes_nothing(
     ],
 )
 def test_a_row_is_read_again_at_the_values_reported(
-    node: Any, op: str, rhs: float, x: float, sound: bool
+    node: Any, op: str, rhs: float, x: float, holds: bool
 ) -> None:
-    assert _sound(one_row({"sum": [node]}, op, rhs), answer(x)) is sound
+    assert sound(one_row({"sum": [node]}, op, rhs), answer(x)) is holds
 
 
 def test_what_the_check_leaves_alone() -> None:
     """An infinite value, and a row that is one constant, which the driver judges."""
-    assert _sound(AT_LEAST_4, answer(None))
-    assert _sound(one_row(0.0, ">=", 4.0), answer(0.0))
+    assert sound(AT_LEAST_4, answer(None))
+    assert sound(one_row(0.0, ">=", 4.0), answer(0.0))
 
 
 def test_a_rounded_value_is_judged_as_reported() -> None:
     row = {"sum": [{"product": [1e8, X]}]}
-    assert not _sound(one_row(row, ">=", 29.0, "integer"), answer(2.9e-7))
-    assert _sound(one_row(row, ">=", 29.0), answer(2.9e-7))
+    assert not sound(one_row(row, ">=", 29.0, "integer"), answer(2.9e-7))
+    assert sound(one_row(row, ">=", 29.0), answer(2.9e-7))
 
 
 def test_scip_stops_inside_the_run_s_time_limit(
@@ -466,10 +466,10 @@ def test_a_goal_without_an_end_has_no_best_plan(
 
 def test_a_plan_not_proved_best_may_be_better_than_it_says() -> None:
     given = {**AT_LEAST_4, "objective": {"sense": "minimize", "expression": {"sum": [X]}}}
-    assert _sound(given, {**answer(2.0, "timelimit"), "objective": 2.5})
-    assert not _sound(given, {**answer(2.0, "timelimit"), "objective": 1.5})
-    assert not _sound(given, {**answer(2.0), "objective": 2.5})
-    assert _sound(given, {**answer(2.0), "objective": None})
+    assert sound(given, {**answer(2.0, "timelimit"), "objective": 2.5})
+    assert not sound(given, {**answer(2.0, "timelimit"), "objective": 1.5})
+    assert not sound(given, {**answer(2.0), "objective": 2.5})
+    assert sound(given, {**answer(2.0), "objective": None})
 
 
 @pytest.mark.parametrize(

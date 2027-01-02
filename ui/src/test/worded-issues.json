@@ -3546,7 +3546,7 @@
           "component": null,
           "path": "/objective/expression",
           "message": "HiGHS does not solve a nonlinear 'expression'.",
-          "hint": "No engine solves it together with a 'trade_off' of several objectives yet: remove one of them."
+          "hint": "Set 'engine' in 'run' to 'scip', which solves it, or remove it."
         }
       ]
     },

@@ -5,9 +5,10 @@
  */
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
+import type { Model } from "../../../api/types";
 import { CommitInput, type Draft, FieldIssues, saidOf } from "../../CommitInput";
 import { own } from "../../own";
-import { type PlanRows, planField } from "../../waiting";
+import { GONE_WHY, type PlanRows, planField } from "../../waiting";
 import { faultText, formulaTyped } from "./formula";
 import { formulaEdits, formulaFault } from "./plan";
 import type { PlanContext } from "./Table";
@@ -22,12 +23,13 @@ export function FormulaField({
   ctx: PlanContext;
   /** The goal or the limit as the model holds it. */
   holder: unknown;
-  /** Its path, by the limit's place as it is when the change is sent. */
-  of: (rows: PlanRows) => string;
+  /** Its path, by where the limit or the goal is when the change is sent; `null` once it is gone. */
+  of: (rows: PlanRows, model: Model) => string | null;
   label: string;
   rows?: PlanRows;
 }) {
-  const path = `${of(rows)}/expression`;
+  const at = of(rows, ctx.model) ?? "";
+  const path = `${at}/expression`;
   const id = `plan${path.replace(/[^a-zA-Z0-9_]/g, "-")}`;
   const issues = ctx.issues.filter((one) => one.path === path || one.path.startsWith(`${path}/`));
   const draft = useRef<Draft>(null);
@@ -51,7 +53,7 @@ export function FormulaField({
         keeps={field}
         draft={draft}
         onCommit={(typed) => {
-          const fault = formulaFault(ctx.model, of(rows), typed);
+          const fault = formulaFault(ctx.model, at, typed);
           if (fault !== null) {
             setUnread({ typed, why: faultText(fault) });
             draft.current?.point(fault.at);
@@ -62,9 +64,14 @@ export function FormulaField({
             typed,
             `write the ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
             rows,
-            (model, at) => formulaEdits(model, of(at), typed),
-            (model, at) => {
-              const found = formulaFault(model, of(at), typed);
+            (model, now) => {
+              const holder = of(now, model);
+              return holder === null ? null : formulaEdits(model, holder, typed);
+            },
+            (model, now) => {
+              const holder = of(now, model);
+              if (holder === null) return GONE_WHY;
+              const found = formulaFault(model, holder, typed);
               return found === null ? null : faultText(found);
             },
           );

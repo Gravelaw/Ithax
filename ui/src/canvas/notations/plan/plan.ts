@@ -200,15 +200,20 @@ function sideText(model: Model, holder: unknown, bound: readonly string[]): stri
   return parts.join(" + ");
 }
 
+const senseText = (sense: unknown) =>
+  sense === "minimize" ? "Minimize" : sense === "maximize" ? "Maximize" : shown(sense);
+
+/** A goal weighed against the first, in the same words: "Minimize 3 × carbon". */
+export function otherGoalText(model: Model, holder: unknown): string {
+  const sense = senseText(own(holder, "sense"));
+  const side = sideText(model, holder, []);
+  return side === "" ? `${sense}: no decision has a coefficient yet` : `${sense} ${side}`;
+}
+
 /** "Maximize 45 × chairs + 80 × tables". */
 export function goalSentence(model: Model): string {
   const objective = isPlain(model.objective) ? model.objective : {};
-  const sense =
-    objective.sense === "minimize"
-      ? "Minimize"
-      : objective.sense === "maximize"
-        ? "Maximize"
-        : shown(objective.sense);
+  const sense = senseText(objective.sense);
   const side = sideText(model, objective, []);
   const isSoft = constraintsOf(model).some(({ item }) => hasOwn(item, "soft"));
   const sign = objective.sense === "maximize" ? "−" : "+";
