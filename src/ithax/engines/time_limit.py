@@ -1,7 +1,7 @@
 """How much of a run's time an optimization adapter may spend (spec 2 "Mathematical
 optimization in the model file", Time; #814).
 
-A solver called through a library cannot be interrupted, so a solve that outlasts the run's
+A solver knows nothing of the run that called it, so a solve that outlasts the run's
 time limit is killed with its worker (E192), and the plans it had found are lost. The run
 target therefore writes what is left of the run's limit beside the engine input
 (``write_time_limit``), and an adapter ends its solves inside it: a search for a better plan

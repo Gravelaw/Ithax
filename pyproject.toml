@@ -40,7 +40,6 @@ dependencies = [
     # without matplotlib, which it declares but NSGA-II does not use (the override below;
     # docs/research/spec-5-transitive-licences.md).
     "pymoo==0.6.2",
-    "pyomo>=6.10.1",
     # System dynamics through XMILE (spec 5; #436). Pinned: the adapter filters exactly the
     # one warning this version raises, and rewrites the module it writes
     # (docs/decisions/2026-12-24-pysd-3-15.md).
@@ -215,12 +214,6 @@ ignore_missing_imports = true
 # (docs/DECISIONS.md, AKS-113).
 [[tool.mypy.overrides]]
 module = ["openpyxl", "openpyxl.*"]
-ignore_missing_imports = true
-
-# pyomo 6.10.1 ships no py.typed and has no stubs; only ithax.engines.optimize.solver
-# imports it (docs/DECISIONS.md, AKS-108).
-[[tool.mypy.overrides]]
-module = ["pyomo", "pyomo.*"]
 ignore_missing_imports = true
 
 # Mesa 3.5 ships no py.typed and has no stubs; only ithax.engines.agent imports it

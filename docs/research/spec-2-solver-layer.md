@@ -353,3 +353,37 @@ The version check printed one line per venv, for example
 unb=unbounded | mipunb=infeasibleOrUnbounded | mipunb_nopre=unbounded | assign=9.0 |
 warnings=[]`, and `ERROR ModuleNotFoundError: No module named
 'pyomo.contrib.solver.common'` for pyomo 6.9.1 and older.
+
+## Without Pyomo (2027-01-02, #1156)
+
+- **Question.** What does a plan gain when HiGHS is given the program directly, and does any
+  answer change?
+- **Finding.** The plan of `tests/perf/test_large_models.py` (100 sites, 1,000 customers, 100,100
+  decisions, 1,100 limits), one adapter run in a process of its own, with its reading, three
+  solves and writing, on the 4 cores of the agent container, twice each:
+
+  | | Time | Peak memory |
+  | --- | --- | --- |
+  | Through Pyomo 6.11.0 (fa3d8c2) | 14.0 s, 14.6 s | 591 MiB, 599 MiB |
+  | `highspy` 1.16.0 directly | 5.1 s, 5.0 s | 429 MiB, 429 MiB |
+
+- **Answers.** The 14 linear models of `benchmarks/`, `templates/` and `examples/` that the two
+  were given have the same outcome in every digit: status, objective, values, slacks, duals, gap
+  and `alternate`. That needs Pyomo's order of columns, the order in which the constraints first
+  name the variables. In the order of the model file, the job shop FT06 with a limit of 10⁹ ends
+  `feasible` in place of `optimal`, both at 55; in Pyomo's order HiGHS reads the same file, byte
+  for byte.
+- **Cancel.** HiGHS calls back while it searches (`cbMipInterrupt`, `cbSimplexInterrupt`,
+  `cbIpmInterrupt`), not in its presolve, nor in the first linear program of a whole-number one: in
+  the review a program of 9,000 yes/no decisions and 6,000 limits asked at 0.4 s and then at 9.9 s.
+  Such a run ends when its worker is terminated, after the cancel grace, as before.
+- **Numbers HiGHS refuses.** Pyomo did not look at a refusal and solved without the refused row. A
+  right-hand side of 10²⁰ or more to reach is now E524; and when the objective has a coefficient
+  of 10¹⁵ or more, as scaled, the probes for other plans find none, where a few found one by this luck.
+- **Threads.** HiGHS has one scheduler in a process and refuses a solve that asks for another
+  number of threads than it started with, until `resetGlobalScheduler`. On one thread it searches
+  in another order than on two or more: the job shop FT06 with a limit of 10⁹, which needs the
+  search's bound as its proof, is `optimal` on two and four threads and `feasible` on one, at 55
+  each time. With limits of 197 and 10⁷ every number of threads proves it.
+- **Decision.** Pyomo leaves (`docs/decisions/2027-01-02-plans-you-can-vary.md`).
+- **Tested.** `tests/engines/optimize/`; `taskset -c 0-3 pytest -m perf tests/perf/test_plan_solve.py`.

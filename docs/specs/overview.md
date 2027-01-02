@@ -40,7 +40,7 @@ You asked for all specs at once, so I made these calls. Each is easy to change n
 | --- | --- | --- |
 | Model file is JSON | Spec 1 | YAML, easier to hand-edit |
 | Quantities written with units as text, such as "2 min" | Spec 1 | Separate value and unit fields |
-| Optimization through Pyomo and HiGHS; Optuna for simulation-based search | Spec 2 | OR-Tools; SciPy |
+| Optimization through HiGHS; Optuna for simulation-based search | Spec 2 | OR-Tools; SciPy |
 | Engine service in Python with FastAPI | Spec 3 | Any local service framework |
 | Interface in React with React Flow, packaged with Tauri | Spec 3 | Electron; a Qt desktop interface in Python |
 | Linux first (owner decision B4, 2026-11-09). Windows runs natively: a preview before the beta, an installer in M27, and WSL 2 as the fallback (owner decision of 2026-12-25 on #848) | Specs 0 and 3 | WSL 2 only |

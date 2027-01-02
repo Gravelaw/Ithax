@@ -61,7 +61,7 @@ Each comes as a mean, a confidence interval and a time series.
 
 | Kind | Use | Engine |
 | --- | --- | --- |
-| Mathematical | Problems written as an objective and constraints: product mix, transport, assignment, blending, scheduling | HiGHS through Pyomo |
+| Mathematical | Problems written as an objective and constraints: product mix, transport, assignment, blending, scheduling | HiGHS |
 | Simulation-based | Finding the best parameter values of a simulation model, such as number of machines | Optuna, or pymoo for several objectives, with a set replication budget per candidate |
 
 Mathematical problems are entered in a table-style editor: decision variables, objective, constraints.
@@ -765,15 +765,17 @@ The transport plan, three depots supplying four customers at a cost per crate on
 
 How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer.md`; proposed default, owner to confirm):
 
-- **Solve.** HiGHS through Pyomo's `pyomo.contrib.solver` interface (`SolverFactory("highs")`), in-process through `highspy`, with HiGHS's default options but for the time below.
+- **Solve.** HiGHS in-process through `highspy`, given the whole program in one call (#1156; through Pyomo until then), with HiGHS's default options but for the time below and `threads`, the run's workers.
+  The columns are the variables in the order the constraints first name them, then the rest: of plans that are as good, the one reported follows the order, and this one is that of the releases before.
 - **Time** (#814; `docs/decisions/2026-12-26-a-plan-ends-inside-the-runs-time.md`).
-  A solve cannot be interrupted, so one that outlasts the run's time limit (spec 1, E192) is killed with the plans it had found.
+  One solve that outlasts the run's time limit (spec 1, E192) is killed with the plans it had found.
   The run target therefore leaves what remains of the limit, less 1 s, in `engine/time-limit.json`, and the solves end inside it, on HiGHS and on SCIP.
   A search for a better plan stops after 80% of it, or at the model's `time_limit` when that is sooner, and its plan is `feasible`; every solve after it, such as one that checks the plan, a probe or a point of a trade-off, stops at 90%.
   A linear program stopped early has no plan to keep, so its solves may take the whole 90%.
   The points of a trade-off share what is left: each solve may take an equal part of it for every solve still to come.
   `settings` in `summary.json` stays the model's own.
-- **Status.** Pyomo's termination condition `convergenceCriteriaSatisfied` is `optimal`; `provenInfeasible` and `locallyInfeasible` are `infeasible`; `unbounded` is `unbounded`.
+- **Status.** Each ending of HiGHS has a name here, a termination condition (`ithax.engines.optimize.highs.Condition`, which kept Pyomo's names).
+  `convergenceCriteriaSatisfied` is `optimal`, `provenInfeasible` is `infeasible`, and `unbounded` is `unbounded`.
   `infeasibleOrUnbounded`, which HiGHS can leave for an integer program after presolve, is settled by one more solve with HiGHS's `presolve` `off`, mapped the same way.
   Any other ending, or `infeasibleOrUnbounded` again, has no `status` of the three, so the run fails with E190 and `log.txt` names the condition.
   **Feasible** (#347; E1 M5-1, M5-10; M20): the model's `solver` settings pass to HiGHS as `time_limit` and `mip_rel_gap`.
@@ -815,7 +817,7 @@ How the HiGHS adapter fills it (AKS-108, from `docs/research/spec-2-solver-layer
     That plan's `gap` is taken to the bound of the solve before, and it is `optimal` only when that gap is at most 10⁻⁴.
   - **When no plan holds** the run fails with E524 (spec 1), or with E192 when the time ended one of the later solves (#814); a point of a trade-off is left out.
     A solve that finds no plan does not make the model `infeasible` when another found a broken one: rounded data can meet a constraint within 10⁻⁶ and not within 10⁻⁹.
-    A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, which HiGHS refuses, is E524 without a solve.
+    A model for HiGHS with a constraint's coefficient of 10¹⁵ or more, or with a right-hand side of 10²⁰ or more to reach (#1156), which HiGHS refuses, is E524 without a solve.
   - Each of these solves has the model's `time_limit`, as each probe for other plans has, and ends inside the run's time ("Time").
     Such a probe's plan counts only when it meets the limits too.
 - **Slack and tight.** A constraint's `slack` is `rhs` minus its left-hand side for `<=`, the left-hand side minus `rhs` for `>=`, and minus the distance between them for `==`; it is not rounded (the product mix's binding `wood` constraint has slack 5.7e-14, not the 0 of the example above).

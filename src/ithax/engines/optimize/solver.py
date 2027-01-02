@@ -1,19 +1,13 @@
-"""HiGHS through Pyomo: the one module that calls Pyomo (spec 2 "Optimization"; AKS-108).
+"""Solving a linear or whole-number program with HiGHS, and judging what it says (spec 2
+"Optimization"; AKS-108). The calls to HiGHS itself are in ``ithax.engines.optimize.highs``.
 
-Pyomo calls its ``pyomo.contrib.solver`` interface a development preview whose API may
-change, so every call to Pyomo and through it to HiGHS is here, as the research note
-``docs/research/spec-2-solver-layer.md`` decided. HiGHS runs in this process through the
-``highspy`` extension module; no executable and no subprocess are involved.
+``solve(program)`` gives a ``LinearProgram`` to HiGHS, and no outcome raises. The condition it
+ends with decides the status:
 
-``solve(program)`` builds a Pyomo model of a ``LinearProgram`` and solves it with
-``SolverFactory("highs")`` from ``pyomo.contrib.solver.common.factory``, called with
-``load_solutions=False`` and ``raise_exception_on_nonoptimal_result=False`` so that no
-outcome raises. The termination condition decides the status:
-
-- ``convergenceCriteriaSatisfied``: ``optimal``; the variables are loaded, and the
+- ``convergenceCriteriaSatisfied``: ``optimal``; the
   objective, each constraint's slack and, for a program with no ``integer`` or ``binary``
   variable, each constraint's dual are read;
-- ``provenInfeasible`` or ``locallyInfeasible``: ``infeasible``;
+- ``provenInfeasible``: ``infeasible``;
 - ``unbounded``: ``unbounded``;
 - ``infeasibleOrUnbounded``: one more solve with HiGHS's ``presolve`` ``off``, mapped the
   same way;
@@ -48,34 +42,29 @@ written, and last with the whole variables fixed at their values. ``_first`` say
 below ``SMALL_ROW`` are scaled. When none of these plans holds, the solve ends with
 ``PlanBroken`` (E524), never with a status.
 
-Two cases never reach HiGHS, because Pyomo cannot express them: a constraint with no
-terms, whose left-hand side is the constant 0, is judged here (a violated one makes the
-program ``infeasible``), and a program with no variables is ``optimal`` with objective 0
-when every constraint holds. Every variable enters the objective, with coefficient 0 when
-the objective does not name it, so that HiGHS gives a value to a variable that nothing
-else uses (Pyomo would leave it unset).
+Two cases never reach HiGHS: a constraint with no terms, whose left-hand side is the constant 0,
+is judged here (a violated one makes the program ``infeasible``), and a program with no variables
+is ``optimal`` with objective 0 when every constraint holds.
 """
 
 from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal
 
-import pyomo.environ as pyo
-from pyomo.contrib.solver.common.factory import SolverFactory
-from pyomo.contrib.solver.common.results import Results, TerminationCondition
-
+from ithax.engines.optimize.highs import Condition, Program, Results, version
 from ithax.engines.optimize.plan_check import SMALL_ROW, PlanBroken, plan_holds, rounding, row_scale
 from ithax.engines.optimize.values import NOISE_ULPS, TIGHT_TOLERANCE, clean, is_tight
 from ithax.model.exact import reported
-from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings
+from ithax.model.model import LinearConstraint, LinearProgram, SolverSettings, Variable
 
 __all__ = [
     "DEADLINE",
+    "INTERRUPT",
     "LARGEST_COEFFICIENT",
     "NOISE_ULPS",
     "PROVEN_GAP",
@@ -103,26 +92,26 @@ PROVEN_GAP = 1e-4
 
 #: HiGHS refuses a program with a coefficient of a row this large (``large_matrix_value``).
 LARGEST_COEFFICIENT = 1e15
+#: HiGHS reads a right-hand side this large as infinite (``infinite_bound``), and refuses a row
+#: that has to reach it.
+INFINITE = 1e20
 
 #: Beside HiGHS's options: the ``time.monotonic()`` after which no solve goes on (#814).
 DEADLINE = "deadline"
+#: Beside HiGHS's options: what is asked during a solve whether to end it, a run's cancel.
+INTERRUPT = "interrupt"
 #: A probe for other plans may take as long as the solve it follows did, and at least this.
 PROBE_S = 10.0
 
 #: Termination conditions that stop a solve at a limit, with a plan if HiGHS found one.
 _LIMITS = frozenset(
     {
-        TerminationCondition.maxTimeLimit,
-        TerminationCondition.iterationLimit,
-        TerminationCondition.interrupted,
+        Condition.maxTimeLimit,
+        Condition.iterationLimit,
+        Condition.interrupted,
     }
 )
 
-# Pyomo ships no type information, so its objects are typed through these names.
-_PyomoModel: TypeAlias = pyo.ConcreteModel
-_PyomoResults: TypeAlias = Results
-
-_SOLVER = "highs"
 _PRESOLVE_OFF: dict[str, object] = {"presolve": "off"}
 #: The second solve of a program whose first plan breaks a limit (#787): HiGHS takes no
 #: tolerance below 1e-10, and at 1e-9 a yes/no variable no longer opens a limit of 1e8.
@@ -130,19 +119,16 @@ _STRICT: dict[str, object] = {
     "mip_feasibility_tolerance": 1e-9,
     "primal_feasibility_tolerance": 1e-9,
 }
-_STATUSES: dict[TerminationCondition, Status] = {
-    TerminationCondition.convergenceCriteriaSatisfied: "optimal",
-    TerminationCondition.provenInfeasible: "infeasible",
-    TerminationCondition.locallyInfeasible: "infeasible",
-    TerminationCondition.unbounded: "unbounded",
+_STATUSES: dict[Condition, Status] = {
+    Condition.convergenceCriteriaSatisfied: "optimal",
+    Condition.provenInfeasible: "infeasible",
+    Condition.unbounded: "unbounded",
 }
-_SENSES = {"minimize": pyo.minimize, "maximize": pyo.maximize}
-_DOMAINS = {"continuous": pyo.Reals, "integer": pyo.Integers, "binary": pyo.Binary}
 
 
 class SolverStopped(Exception):
     """HiGHS ended without an optimal, infeasible or unbounded answer; ``condition`` is
-    the name of Pyomo's termination condition."""
+    the name of the condition (``highs.Condition``)."""
 
     def __init__(self, condition: str) -> None:
         self.condition = condition
@@ -182,18 +168,18 @@ def size(coefficients: Mapping[str, Any], values: Mapping[str, float], *more: fl
 
 def solver_version() -> str:
     """HiGHS's version, as ``1.16.0``."""
-    return ".".join(str(part) for part in SolverFactory(_SOLVER).version())
+    return version()
 
 
 @dataclass(frozen=True)
 class _Built:
-    """A Pyomo model of a program, with its variables and its constraints that have terms,
-    by id. ``scales`` holds the factor of each constraint that is not 1, and ``cost`` that of the
-    objective."""
+    """A program as HiGHS is given it, with the place of each variable and of each constraint
+    that has terms, by id. ``scales`` holds the factor of each constraint that is not 1, and
+    ``cost`` that of the objective."""
 
-    model: _PyomoModel
-    variables: dict[str, Any]
-    constraints: dict[str, Any]
+    model: Program
+    variables: dict[str, int]
+    constraints: dict[str, int]
     scales: dict[str, float]
     cost: float
 
@@ -217,54 +203,57 @@ def _holds(constraint: LinearConstraint) -> bool:
     return constraint.rhs == 0
 
 
-def _pyomo_model(program: LinearProgram, small: float = 0.0) -> _Built:
-    model = pyo.ConcreteModel()
-    variables: dict[str, Any] = {}
-    for variable in program.variables:
-        var = pyo.Var(
-            domain=_DOMAINS[variable.type],
-            bounds=(
-                None if variable.lower is None else float(variable.lower),
-                None if variable.upper is None else float(variable.upper),
-            ),
-        )
-        model.add_component(f"v_{len(variables)}", var)
-        variables[variable.id] = var
+def _refused(row: LinearConstraint) -> bool:
+    """Whether HiGHS refuses ``row`` for the size of its numbers."""
+    rhs = float(row.rhs)
+    far = {">=": rhs, "<=": -rhs, "==": abs(rhs)}[row.op] >= INFINITE
+    large = any(abs(float(value)) >= LARGEST_COEFFICIENT for value in row.linear.values())
+    return bool(row.linear) and (far or large)
+
+
+def _column(variable: Variable) -> tuple[float, float]:
+    """A variable's bounds for HiGHS: those of a yes/no one within 0 and 1."""
+    lower = -math.inf if variable.lower is None else float(variable.lower)
+    upper = math.inf if variable.upper is None else float(variable.upper)
+    return (max(lower, 0.0), min(upper, 1.0)) if variable.type == "binary" else (lower, upper)
+
+
+def _highs_model(program: LinearProgram, small: float = 0.0) -> _Built:
+    """``program`` for HiGHS, each row with coefficients below ``small`` scaled. Its columns are
+    the variables in the order its rows first name them, then the rest: of plans that are as
+    good, the one HiGHS gives follows the order, and this one is that of every release so far."""
     coefficients = program.objective.linear
     cost = _cost_scale(program)
-    model.objective = pyo.Objective(
-        expr=pyo.quicksum(
-            float(coefficients.get(name, 0)) * cost * var for name, var in variables.items()
-        ),
-        sense=_SENSES[program.objective.sense],
+    named = {item.id: item for item in program.variables}
+    order = dict.fromkeys(name for row in program.constraints for name in row.linear)
+    variables = [named[name] for name in {**order, **dict.fromkeys(named)}]
+    bounds = [_column(variable) for variable in variables]
+    model = Program(
+        minimize=program.objective.sense == "minimize",
+        costs=[float(coefficients.get(item.id, 0)) * cost for item in variables],
+        lower=[lower for lower, _ in bounds],
+        upper=[upper for _, upper in bounds],
+        whole=[item.type != "continuous" for item in variables],
     )
-    constraints: dict[str, Any] = {}
+    places = {item.id: place for place, item in enumerate(variables)}
+    constraints: dict[str, int] = {}
     scales: dict[str, float] = {}
     for constraint in program.constraints:
         if not constraint.linear:
             continue
-        scale = row_scale(map(float, constraint.linear.values()), float(constraint.rhs), small)
+        scale = _row_scale(constraint, small)
         if scale != 1.0:
             scales[constraint.id] = scale
-        body = pyo.quicksum(
-            float(coefficient) * scale * variables[name]
-            for name, coefficient in constraint.linear.items()
-        )
-        rhs = float(constraint.rhs) * scale
-        if constraint.op == "<=":
-            expression = body <= rhs
-        elif constraint.op == ">=":
-            expression = body >= rhs
-        else:
-            expression = body == rhs
-        component = pyo.Constraint(expr=expression)
-        model.add_component(f"c_{len(constraints)}", component)
         if constraint.id in constraints:
-            # A generated constraint named like a model's would overwrite it (review of PR
+            # A generated constraint named like a model's would stand for it (review of PR
             # #377); every generated name comes from generated_name, so this never happens.
             raise ValueError(f"the program names the constraint {constraint.id!r} twice")
-        constraints[constraint.id] = component
-    return _Built(model, variables, constraints, scales, cost)
+        constraints[constraint.id] = model.add_row(
+            constraint.op,
+            float(constraint.rhs) * scale,
+            ((places[name], float(value) * scale) for name, value in constraint.linear.items()),
+        )
+    return _Built(model, places, constraints, scales, cost)
 
 
 def generated_name(label: str) -> str:
@@ -274,25 +263,18 @@ def generated_name(label: str) -> str:
     return f"#{label}"
 
 
-def _solve_once(model: _PyomoModel, options: Mapping[str, object]) -> _PyomoResults:
-    """One HiGHS solve of ``model`` with HiGHS options ``options``; Pyomo's results."""
-    opt = SolverFactory(_SOLVER)
-    if not opt.available():
-        raise SolverStopped("unavailable")
+def _solve_once(model: Program, options: Mapping[str, object]) -> Results:
+    """One HiGHS solve of ``model`` with HiGHS options ``options``, ``DEADLINE`` and
+    ``INTERRUPT``."""
     given = dict(options)
     deadline = given.pop(DEADLINE, None)
     if isinstance(deadline, float):
         given = capped(given, max(0.0, deadline - time.monotonic()))
-    return opt.solve(
-        model,
-        load_solutions=False,
-        raise_exception_on_nonoptimal_result=False,
-        tee=False,
-        solver_options=given,
-    )
+    interrupt: Any = given.pop(INTERRUPT, None)
+    return model.solved(given, interrupt)
 
 
-def _status(results: _PyomoResults, integer: bool = False) -> Status | None:
+def _status(results: Results, integer: bool = False) -> Status | None:
     """The status of a solve. A limit reached with a plan is ``feasible`` only for a program
     with an integer variable, whose plans HiGHS keeps feasible; a linear program stopped by a
     limit may hold a basis that breaks a constraint, so it has no status."""
@@ -302,7 +284,7 @@ def _status(results: _PyomoResults, integer: bool = False) -> Status | None:
     return _STATUSES.get(results.termination_condition)
 
 
-def exact_gap(results: _PyomoResults, continuous: bool) -> Fraction | None:
+def exact_gap(results: Results, continuous: bool) -> Fraction | None:
     """HiGHS's relative gap, |incumbent - bound| / |incumbent|, computed exactly from the
     two floats (0 for a linear program); ``None`` without a finite bound or a finite
     incumbent (#395), or for an incumbent of 0 with a bound that is not. Exact, so the
@@ -325,7 +307,7 @@ def _relative_gap(incumbent: float | None, bound: float | None) -> Fraction | No
     return abs(Fraction(incumbent) - Fraction(bound)) / abs(Fraction(incumbent))
 
 
-def _gap(results: _PyomoResults, continuous: bool) -> float | None:
+def _gap(results: Results, continuous: bool) -> float | None:
     """``exact_gap`` as the float ``summary.json`` reports."""
     return reported(exact_gap(results, continuous))
 
@@ -361,11 +343,11 @@ def solve(
     on_plan: Callable[[Outcome], None] = lambda outcome: None,
 ) -> Outcome:
     """Solves ``program`` with HiGHS; ``options`` are HiGHS options for every solve, and
-    ``DEADLINE``. ``on_plan`` is given the outcome before a probe starts (#814), and a probe
-    takes no longer than the solve did, or ``PROBE_S``. ``stop`` is asked before each alternate-
-    optimum probe, and a probe is not started once it is true (review of PR #178: a run's
-    cancel); the outcome then says no alternate. ``SolverStopped`` when HiGHS gives no answer of
-    the three."""
+    ``DEADLINE`` and ``INTERRUPT``. ``on_plan`` is given the outcome before a probe starts (#814),
+    and a probe takes no longer than the solve did, or ``PROBE_S``. ``stop`` is asked before each
+    alternate-optimum probe, and a probe is not started once it is true (review of PR #178: a
+    run's cancel); the outcome then says no alternate. ``SolverStopped`` when HiGHS gives no
+    answer of the three."""
     if not all(_holds(item) for item in program.constraints if not item.linear):
         return _nothing("infeasible")
     continuous = all(variable.type == "continuous" for variable in program.variables)
@@ -376,11 +358,7 @@ def solve(
         }
         # A program with no variables is a linear one: its gap is 0 (review of PR #375).
         return Outcome("optimal", 0.0, {}, cleaned, dict.fromkeys(constant, 0.0), gap=0.0)
-    if any(
-        abs(float(coefficient)) >= LARGEST_COEFFICIENT
-        for row in program.constraints
-        for coefficient in row.linear.values()
-    ):
+    if any(map(_refused, program.constraints)):
         raise PlanBroken("HiGHS")
     given = dict(options or {})
     started = time.monotonic()
@@ -444,6 +422,8 @@ def _checked(
         if isinstance(fixed, _Answer):
             return fixed
         ended = fixed if _out_of_time(fixed) else ended
+    if stop():  # the cancel ended the last of them
+        raise SolverStopped("cancelled")
     if isinstance(ended, SolverStopped):
         raise ended
     raise PlanBroken("HiGHS")
@@ -456,7 +436,7 @@ def _first(
     stop: Callable[[], bool],
 ) -> _Answer:
     """HiGHS's answer to the program with its rows as written, and to the program with its rows in
-    small numbers scaled (``small`` of ``_pyomo_model``), when it has such a row. The better sound
+    small numbers scaled (``small`` of ``_highs_model``), when it has such a row. The better sound
     plan is taken, the one as written when they are as good. As written, a small row is lost in a
     tolerance; scaled, a large right-hand side can pass what a tolerance leaves for rounding
     (reviews of PR #866), so neither is believed alone: once one has found a plan, that the other
@@ -600,9 +580,9 @@ def _attempt(
 ) -> _Answer:
     """One solve of ``program`` as HiGHS answers it, its plan not yet checked; one more
     without presolve when HiGHS leaves infeasible or unbounded open."""
-    built = _pyomo_model(program, small)
+    built = _highs_model(program, small)
     results = _solve_once(built.model, options)
-    if results.termination_condition == TerminationCondition.infeasibleOrUnbounded:
+    if results.termination_condition == Condition.infeasibleOrUnbounded:
         results = _solve_once(built.model, {**options, **_PRESOLVE_OFF})
     status = _status(results, integer=not continuous)
     if status is None:
@@ -612,20 +592,17 @@ def _attempt(
     exact = exact_gap(results, continuous)
     if status == "optimal" and (exact is None or exact > Fraction(PROVEN_GAP)):
         status = "feasible"
-    loader = results.solution_loader
-    loader.load_vars()
-    values = _reported_values(program, built)
+    values = _reported_values(program, built, results.values)
     constant = {item.id: _constant_slack(item) for item in program.constraints if not item.linear}
     slacks = {
-        item.id: clean(_slack(item, built, constant), size(item.linear, values, float(item.rhs)))
+        item.id: clean(_slack(item, built, values, constant), _row_size(item, values))
         for item in program.constraints
     }
     duals: dict[str, float] | None = None
     if continuous and status == "optimal":
-        # An integer program has none: get_duals() raises NoDualsError for it.
-        found = loader.get_duals()
+        assert results.duals is not None  # HiGHS has them for every solved linear program
         raw = {
-            item.id: float(found[built.constraints[item.id]])
+            item.id: float(results.duals[built.constraints[item.id]])
             * built.scales.get(item.id, 1.0)
             / built.cost
             if item.linear
@@ -635,38 +612,43 @@ def _attempt(
         if not all(map(math.isfinite, raw.values())):  # a row's own numbers near 1e-308
             raise PlanBroken("HiGHS")
         duals = {name: clean(value) for name, value in raw.items()}
-    objective = clean(
-        float(pyo.value(built.model.objective)) / built.cost, size(program.objective.linear, values)
-    )
+    costs = program.objective.linear
+    reached = sum(float(c) * built.cost * values[name] for name, c in costs.items())
+    objective = clean(reached / built.cost, size(costs, values))
     outcome = Outcome(status, objective, values, slacks, duals, gap=reported(exact))
     bound = results.objective_bound
     return _Answer(outcome, options, small, None if bound is None else bound / built.cost)
 
 
-def _reported_values(program: LinearProgram, built: _Built) -> dict[str, float]:
+def _reported_values(
+    program: LinearProgram, built: _Built, found: Sequence[float]
+) -> dict[str, float]:
     """Each variable's value as reported (#76): an integer or binary one rounded, any other
-    cleaned; set back into the Pyomo model, so the slacks and the objective are read at
-    the values reported."""
-    values: dict[str, float] = {}
-    for variable in program.variables:
-        var = built.variables[variable.id]
-        raw = float(pyo.value(var))
-        value = float(round(raw)) if variable.type != "continuous" else clean(raw)
-        var.set_value(value, skip_validation=True)
-        values[variable.id] = value
-    return values
+    cleaned. The slacks and the objective are read at these."""
+    return {
+        item.id: float(round(value)) if item.type != "continuous" else clean(value)
+        for item in program.variables
+        for value in (found[built.variables[item.id]],)
+    }
 
 
-def _slack(constraint: LinearConstraint, built: _Built, constant: Mapping[str, float]) -> float:
+def _row_size(row: LinearConstraint, values: Mapping[str, float]) -> float:
+    return size(row.linear, values, float(row.rhs))
+
+
+def _slack(
+    constraint: LinearConstraint,
+    built: _Built,
+    values: Mapping[str, float],
+    constant: Mapping[str, float],
+) -> float:
     if not constraint.linear:
         return constant[constraint.id]
-    data = built.constraints[constraint.id]
+    # In the numbers HiGHS was given, where a row in tiny ones keeps its digits.
     scale = built.scales.get(constraint.id, 1.0)
-    if constraint.op == "<=":
-        return float(data.uslack()) / scale
-    if constraint.op == ">=":
-        return float(data.lslack()) / scale
-    return float(data.slack()) / scale
+    reached = sum(float(c) * scale * values[name] for name, c in constraint.linear.items())
+    room = float(constraint.rhs) * scale - reached
+    return {"<=": room, ">=": -room, "==": -abs(room)}[constraint.op] / scale
 
 
 # --- alternate optima (#176; docs/research/m13-alternate-optima.md) --------------------------
@@ -716,33 +698,24 @@ def _has_alternate(program: LinearProgram, answer: _Answer, stop: Callable[[], b
     started only while ``stop`` is false."""
     outcome = answer.outcome
     assert outcome.objective is not None
-    built = _pyomo_model(program, answer.small)
-    model = built.model
-    goal = pyo.quicksum(
-        float(program.objective.linear.get(name, 0)) * built.cost * var
-        for name, var in built.variables.items()
+    built = _highs_model(program, answer.small)
+    least = program.objective.sense == "minimize"
+    built.model.add_row(
+        "<=" if least else ">=", outcome.objective * built.cost, enumerate(built.model.costs)
     )
-    worst = outcome.objective * built.cost
-    model.optimal = pyo.Constraint(
-        expr=goal <= worst if program.objective.sense == "minimize" else goal >= worst
-    )
-    model.objective.deactivate()
-    weights = probe_weights(len(built.variables))
-    direction = pyo.quicksum(
-        w * var for w, var in zip(weights, built.variables.values(), strict=True)
-    )
-    for sense in (pyo.minimize, pyo.maximize):
+    weights = [0.0] * len(built.variables)
+    for item, weight in zip(program.variables, probe_weights(len(weights)), strict=True):
+        weights[built.variables[item.id]] = weight
+    for minimize in (True, False):
         if stop():
             return False
-        model.probe = pyo.Objective(expr=direction, sense=sense)
-        results = _solve_once(model, answer.options)
-        model.del_component("probe")
-        if results.termination_condition == TerminationCondition.unbounded:
+        probe = replace(built.model, minimize=minimize, costs=weights)
+        results = _solve_once(probe, answer.options)
+        if results.termination_condition == Condition.unbounded:
             return True
         if _status(results) != "optimal":
             continue
-        results.solution_loader.load_vars()
-        values = {name: float(pyo.value(var)) for name, var in built.variables.items()}
+        values = dict(zip(built.variables, map(float, results.values), strict=True))
         if is_alternate(program, outcome, values) and plan_holds(program, _whole(program, values)):
             return True
     return False
