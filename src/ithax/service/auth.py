@@ -188,11 +188,12 @@ class Hardening:
                 scope, receive, send
             )
             return
-        if asked == STOP:
+        # Any user may send a code without the token, so taking one is no window yet, and a
+        # body that never ends does not keep the service from being replaced.
+        if asked in (STOP, TAKE_CODE):
             await self.app(scope, receive, send)
             return
-        # Any user's page may ask for the token of a code: that is no window yet.
-        await self._held(scope, receive, send, "request", client == "ui" and asked != TAKE_CODE)
+        await self._held(scope, receive, send, "request", client == "ui")
 
     async def _held(
         self,

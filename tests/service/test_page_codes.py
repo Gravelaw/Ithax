@@ -140,6 +140,20 @@ def test_refused_codes_do_not_fill_the_log(
     assert caplog.text.count("another user of this computer") == 2
 
 
+@pytest.mark.usefixtures("own_user")
+def test_a_code_that_is_being_sent_does_not_count_as_a_request_in_progress(
+    app: FastAPI, page: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second review of #832: another user's body that never ends would keep the service from
+    being replaced after an upgrade (#815)."""
+    service, holds = app.state.service, []
+    monkeypatch.setattr(
+        service.page_codes, "take", lambda _code: holds.append(service.lifetime.holds)
+    )
+    assert page.post("/v1/page-codes/take", json={"code": "x"}).status_code == 401
+    assert holds == [0]
+
+
 def test_where_a_peer_s_user_is_not_known_the_code_alone_counts(
     page: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
