@@ -50,7 +50,6 @@ from ithax.engines.process.blocks import (
     Stopped,
     Transfers,
     ZeroTimeLoop,
-    clock_step,
 )
 from ithax.engines.process.statistics import TimeWeighted, Window
 from ithax.model.catalogue import (
@@ -229,7 +228,7 @@ def _shortest_time(components: Sequence[Mapping[str, Any]], end: float) -> tuple
     nothing, and the setting that gives it (#1057)."""
     for component in components:
         specs = PROCESS_TYPES[component["type"]].settings
-        setting = _too_short(component["settings"], specs, clock_step(end))
+        setting = _too_short(component["settings"], specs, math.ulp(end))
         if setting:
             return component["id"], setting
     return None

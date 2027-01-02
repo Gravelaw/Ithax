@@ -233,3 +233,19 @@ def test_many_items_early_in_a_very_long_run_are_not_a_loop(
     }
     document["experiments"][0]["length"] = "100000000000000000000 s"
     assert run(document) is not None
+
+
+def test_a_time_lost_late_in_a_long_run_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """3 ns moves the clock at the start of a run of three years, not after 1,000 days (second
+    review of #1163)."""
+    monkeypatch.setattr(blocks, "INSTANT_STEP_LIMIT", 100)
+    document = rota("0.5 s", "1 s")
+    del document["components"][2]
+    document["components"][0]["params"] = {
+        "interarrival": {"dist": "constant", "value": "0.000000003 s"},
+        "first_arrival": "90000000 s",
+    }
+    document["experiments"][0]["length"] = "100000000 s"
+    with pytest.raises(RunIssue) as raised:
+        run(document)
+    assert "the 'interarrival' of 'arrivals'" in raised.value.issue.message
