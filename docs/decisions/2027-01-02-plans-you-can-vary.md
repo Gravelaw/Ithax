@@ -52,3 +52,5 @@ Work that needs a parameter with a unit in a plan waits for a need.
 ## Dependencies added
 
 None; Pyomo is removed in #1156.
+
+Added on 2027-01-02 (#1158): a `when` may also name one member's decision, as `open[north]`; `outside` is any number of a plan, a table's included; a soft limit that is missed is told as fully used, with no room left; and a `when` on a limit with a formula is refused, since the most that a formula can be is not worked out.

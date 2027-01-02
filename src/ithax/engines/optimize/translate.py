@@ -25,6 +25,7 @@ from ithax.model.model import (
     TradeOff,
     Variable,
 )
+from ithax.model.planning import only_plain
 from ithax.strict_json import encode_json, read_json_object_file
 
 __all__ = ["INPUT_FILE", "read_input", "write_input"]
@@ -42,7 +43,9 @@ def _bound(value: int | float | None) -> float | None:
 
 
 def write_input(program: LinearProgram, workdir: Path) -> Path:
-    """Writes ``program`` to ``workdir/input.json`` and returns the path."""
+    """Writes ``program`` to ``workdir/input.json`` and returns the path.
+    ``ValueError`` for one whose planning words are not written out (#1158)."""
+    only_plain(program)
     document = {
         "variables": [
             {

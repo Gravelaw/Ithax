@@ -133,8 +133,9 @@ def test_spec_1_lists_the_49_schema_and_meaning_codes() -> None:
     (a routing model that cannot be planned), so there are 56; #810 adds W213 (a pool that can
     lock the model), so there are 57; #823 adds W214 (a run of no whole days), so there are 58;
     #853 adds W521 (a formula that reads one member for all), so there are 59;
-    #924 adds W215 (units kept for good) and W216 (more units than a pool has), so there are 61."""
-    assert len(spec_1_issue_codes()) == 61
+    #1158 adds E525 (a planning word without the bound it needs), so there are 60;
+    #924 adds W215 (units kept for good) and W216 (more units than a pool has), so there are 62."""
+    assert len(spec_1_issue_codes()) == 62
     assert ("E175", "meaning") in spec_1_issue_codes()
 
 

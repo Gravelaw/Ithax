@@ -196,6 +196,7 @@ def _placed(
             for n, term in enumerate(getattr(item, "terms", ()))
         )
         more = {"terms": terms} if terms else {}
+        own = {**own, **inside.get((*at, "soft"), {})}
         return replace(item, linear=MappingProxyType(linear), **more, **own)
 
     trade_off = program.trade_off

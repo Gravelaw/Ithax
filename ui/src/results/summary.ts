@@ -452,6 +452,10 @@ export interface PlanLimit {
   dual: number | null;
   /** What the limit is worth and how far (issue 1157), where the run told it. */
   worth?: LimitWorth;
+  /** By how much a limit that may be missed is, and what that adds to the goal (issue 1158). */
+  missed?: { by: number; cost: number | null };
+  /** `false` for a limit whose yes/no decision is the other way, so that it did not apply. */
+  applies?: boolean;
 }
 
 /** Between which numbers of a limit its worth holds, `null` for no end; where more limits meet
@@ -491,6 +495,7 @@ function limitsOf(constraints: unknown): PlanLimit[] {
   return Object.entries(constraints).flatMap(([name, value]) => {
     if (!isRecord(value)) return [];
     const worth = worthOf(value);
+    const { missed, in_force: applies } = value;
     return [
       {
         name,
@@ -498,6 +503,10 @@ function limitsOf(constraints: unknown): PlanLimit[] {
         slack: numberOrNull(value.slack) ?? null,
         dual: numberOrNull(value.dual) ?? null,
         ...(worth === null ? {} : { worth }),
+        ...(isNumber(missed)
+          ? { missed: { by: missed, cost: numberOrNull(value.cost) ?? null } }
+          : {}),
+        ...(typeof applies === "boolean" ? { applies } : {}),
       },
     ];
   });

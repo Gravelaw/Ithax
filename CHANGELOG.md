@@ -16,6 +16,9 @@ Python package (owner decision F7, 2026-11-13).
 
 ### Added
 
+- A plan can say which combinations count, read the period before, let a limit be missed at a cost, hold a
+  limit only when a yes/no decision is yes or no, and make a decision 0 or within its bounds; each
+  is set on the Plan screen, and Results says by how much a limit was missed (#1158; format 0.23).
 - A plan's coefficients, limits, bounds and table cells can name a parameter, and a plan can have
   scenarios: one run solves the plan as written and for each scenario, and says what each changes
   (#835; format 0.23).

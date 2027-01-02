@@ -17,16 +17,19 @@ from __future__ import annotations
 import time
 from abc import abstractmethod
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from ithax.engines.adapter import CancelToken, Progress, Results, RunIssue
+from ithax.engines.optimize.words import WORDS_FILE, in_words, words_of
 from ithax.engines.time_limit import read_time_limit
 from ithax.files import atomic_write, remove
 from ithax.model.issues import Issue
 from ithax.model.model import LinearProgram, Model
 from ithax.model.plan_numbers import scenario_program
-from ithax.strict_json import encode_json, is_number, read_json_file
+from ithax.model.planning import plain
+from ithax.strict_json import encode_json, is_number, read_json_file, read_json_object_file
 
 __all__ = ["PLANS", "PROBLEM_FILE", "SCENARIOS_FILE", "SCENARIOS_FOLDER", "PlanAdapter"]
 
@@ -76,18 +79,35 @@ class PlanAdapter:
         if model.program is None:
             raise ValueError(f"model {model.meta.name!r} is not an optimization model")
         workdir.mkdir(parents=True, exist_ok=True)
-        self.write_plan(model.program, workdir)
+        self._write(model.program, workdir)
         if not model.scenarios:
             return
         for number, scenario in enumerate(model.scenarios):
             folder = workdir / SCENARIOS_FOLDER / str(number)
             folder.mkdir(parents=True, exist_ok=True)
-            self.write_plan(scenario_program(model, scenario), folder)
+            self._write(scenario_program(model, scenario), folder)
         listed = [
             {"id": item.id, "set": {k: v for k, v in item.set.items() if is_number(v)}}
             for item in model.scenarios
         ]
         atomic_write(workdir / SCENARIOS_FILE, encode_json(listed))
+
+    def _write(self, program: LinearProgram, folder: Path) -> None:
+        """Writes the engine input of ``program``, its planning words written out (#1158), and
+        beside it what ``collect`` tells of them."""
+        self.write_plan(plain(program), folder)
+        words = words_of(program)
+        remove(folder / WORDS_FILE)
+        if words:
+            atomic_write(folder / WORDS_FILE, encode_json(words))
+
+    def _read(self, folder: Path) -> Results:
+        """``read_plan`` in the model's own words."""
+        found = self.read_plan(folder)
+        path = folder / WORDS_FILE
+        words = read_json_object_file(path) if path.exists() else {}
+        assert found.solution is not None
+        return replace(found, solution=in_words(found.solution, words))
 
     def run(
         self,
@@ -125,7 +145,7 @@ class PlanAdapter:
     def collect(self, workdir: Path) -> Results:
         """The plan of the model as written, in the spec 2 layout, as ``Results.solution``, with
         each scenario's under ``PLANS``; ``FileNotFoundError`` when ``run`` did not finish."""
-        found = self.read_plan(workdir)
+        found = self._read(workdir)
         scenarios = _scenarios(workdir)
         if not scenarios:
             return found
@@ -144,7 +164,7 @@ class PlanAdapter:
         if (folder / PROBLEM_FILE).exists():
             return {"status": None, "issue": read_json_file(folder / PROBLEM_FILE)}
         try:
-            found = self.read_plan(folder)
+            found = self._read(folder)
         except RuntimeError as problem:  # the solver ended with no status of spec 2
             return {"status": None, "issue": _no_answer(problem).as_dict()}
         assert found.solution is not None

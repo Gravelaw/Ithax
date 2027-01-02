@@ -44,6 +44,11 @@ export function overOf(model: Model, name: string): readonly string[] | null {
   return Array.isArray(over) ? over.map(String) : [];
 }
 
+/** `months - 1`, the member before (issue 1158). */
+export function lagged(set: string, lag: number): string {
+  return lag === 0 ? set : `${set} ${lag > 0 ? "-" : "+"} ${Math.abs(lag)}`;
+}
+
 const inSets = (name: string, sets: readonly unknown[]) =>
   sets.length === 0 ? name : `${name}[${sets.map(String).join(", ")}]`;
 
@@ -54,7 +59,16 @@ function readNamed(model: Model, node: Record<string, unknown>, depth: number): 
   const variable = own(node, "variable");
   if (typeof variable === "string") {
     const index = own(node, "index");
-    return read(inSets(variable, Array.isArray(index) ? index : (overOf(model, variable) ?? [])));
+    if (!Array.isArray(index)) return read(inSets(variable, overOf(model, variable) ?? []));
+    const places = index.map((place: unknown) => {
+      const lag = own(place, "lag");
+      return typeof lag === "number" ? lagged(String(own(place, "set")), lag) : place;
+    });
+    const isLagged = index.some((place) => isPlain(place) && own(place, "lag") !== 0);
+    const outside = own(node, "outside");
+    const text = inSets(variable, places);
+    if (!isLagged || outside === undefined) return read(text);
+    return read(`${text.slice(0, -1)} else ${at(readNode(model, outside, depth + 1), 2)}]`);
   }
   const parameter = own(node, "$param");
   if (typeof parameter === "string") {
@@ -70,7 +84,9 @@ function readNamed(model: Model, node: Record<string, unknown>, depth: number): 
   const sets = own(sum, "sets");
   if (!Array.isArray(sets)) return null;
   const of = readNode(model, own(sum, "of"), depth + 1).text;
-  return read(`sum(${sets.map(String).join(", ")}: ${of})`);
+  const where = own(sum, "where");
+  const filter = typeof where === "string" ? ` in ${where}` : "";
+  return read(`sum(${sets.map(String).join(", ")}${filter}: ${of})`);
 }
 
 /** The parts of a sum with their signs: `a - 2 × b + c`. */

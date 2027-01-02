@@ -16,7 +16,7 @@
  * with it. The terms are not edited here; the sets and the tables are (`data.ts`).
  */
 import type { Edit, LinearConstraint, Model, Variable } from "../../../api/types";
-import { expressionText } from "../../expression";
+import { expressionText, lagged } from "../../expression";
 import { pointer, readNumber, shown } from "../../model";
 import { hasOwn, own, setOwn } from "../../own";
 import { sameValue } from "../../review";
@@ -87,6 +87,10 @@ export interface PlanTerm {
   coefficient?: unknown;
   /** The term's own `index` (format 0.4): the set read at each place of the variable. */
   places?: unknown;
+  /** The filter that it sums over (issue 1158). */
+  where?: unknown;
+  /** What is read where an earlier member is not there (issue 1158). */
+  outside?: unknown;
 }
 
 /** The terms of the goal or a limit that are objects. */
@@ -101,6 +105,8 @@ export function termsOf(holder: unknown): PlanTerm[] {
             variable: own(item, "variable"),
             coefficient: own(item, "coefficient"),
             places: own(item, "index"),
+            where: own(item, "where"),
+            outside: own(item, "outside"),
           },
         ]
       : [],
@@ -118,15 +124,20 @@ export function isIndexed(model: Model): boolean {
   );
 }
 
+/** Whether a limit has a planning word, which is read out beside it (issue 1158). */
+export function isPlanned(model: Model): boolean {
+  return constraintsOf(model).some(({ item }) => hasOwn(item, "soft") || hasOwn(item, "when"));
+}
+
 /** "one for each depots × customers", or `null` for a decision with no sets. */
 export function repeatsText(holder: unknown): string | null {
   const sets = setsOf(holder, "over");
   return sets.length === 0 ? null : `one for each ${sets.join(" × ")}`;
 }
 
-/** `name[a, b]` for a value over sets `a` and `b`; `name` for none. */
-function indexed(name: string, sets: readonly string[]): string {
-  return sets.length === 0 ? name : `${name}[${sets.join(", ")}]`;
+/** `name[a, b]` for a value over sets `a` and `b`, then `outside`; `name` for none. */
+function indexed(name: string, sets: readonly string[], outside = ""): string {
+  return sets.length === 0 ? name : `${name}[${sets.join(", ")}${outside}]`;
 }
 
 /** The sets of the table `id`. */
@@ -153,16 +164,31 @@ function termText(model: Model, term: PlanTerm, bound: readonly string[]): strin
   // A term's `index` names the set read at each place of the variable (format 0.4); the
   // loader checks it, so one that is not a name per place falls back to the variable's own.
   const places = term.places;
-  const sets =
-    Array.isArray(places) &&
-    places.length === over.length &&
-    places.every((set) => typeof set === "string")
-      ? (places as string[])
-      : over;
+  const read = Array.isArray(places) ? places.map(placeText) : [];
+  const isRead = read.length === over.length && read.every((place) => place !== null);
+  const all = isRead
+    ? (read as { set: string; text: string }[])
+    : over.map((set) => ({ set, text: set }));
+  const sets = all.map(({ set }) => set);
   const summed = sets.filter((set) => !bound.includes(set));
   const factor = term.coefficient === undefined ? "" : `${amountText(model, term.coefficient)} × `;
-  const sum = summed.length === 0 ? "" : `Σ over ${summed.join(", ")} `;
-  return `${sum}${factor}${indexed(name, sets)}`;
+  const where = typeof term.where === "string" ? ` in ${term.where}` : "";
+  const sum = summed.length === 0 ? "" : `Σ over ${summed.join(", ")}${where} `;
+  const only = summed.length === 0 && where !== "" ? ` (only${where})` : "";
+  const isLagged = all.some(({ set, text }) => set !== text);
+  const outside =
+    isLagged && term.outside !== undefined ? ` else ${amountText(model, term.outside)}` : "";
+  const readAt = all.map(({ text }) => text);
+  return `${sum}${factor}${indexed(name, readAt, outside)}${only}`;
+}
+
+/** A place of a term's `index`: its set, and as it reads, `months - 1` for the one before. */
+function placeText(place: unknown): { set: string; text: string } | null {
+  if (typeof place === "string") return { set: place, text: place };
+  const [set, lag] = [own(place, "set"), own(place, "lag")];
+  return typeof set === "string" && typeof lag === "number"
+    ? { set, text: lagged(set, lag) }
+    : null;
 }
 
 /** The left-hand side: the coefficients, then the terms, then the `expression` (format 0.5). */
@@ -184,7 +210,11 @@ export function goalSentence(model: Model): string {
         ? "Maximize"
         : shown(objective.sense);
   const side = sideText(model, objective, []);
-  return side === "" ? `${sense}: no decision has a coefficient yet` : `${sense} ${side}`;
+  const isSoft = constraintsOf(model).some(({ item }) => hasOwn(item, "soft"));
+  const sign = objective.sense === "maximize" ? "−" : "+";
+  const missed = isSoft ? ` ${sign} the cost of what is missed` : "";
+  if (side === "") return `${sense}: no decision has a coefficient yet`;
+  return `${sense} ${side}${missed}`;
 }
 
 /**
@@ -196,8 +226,19 @@ export function limitText(limit: LinearConstraint, model: Model = {}): string {
     typeof limit.op === "string" ? (own<string>(OPS, limit.op) ?? limit.op) : shown(limit.op);
   const bound = setsOf(limit, "for");
   const side = sideText(model, limit, bound) || "0";
-  const each = bound.length === 0 ? "" : `For each ${bound.join(" × ")}: `;
-  return `${each}${side} ${op} ${amountText(model, limit.rhs)}`;
+  const filter = own(limit, "where");
+  const where = typeof filter === "string" ? ` in ${filter}` : "";
+  const each = bound.length === 0 ? "" : `For each ${bound.join(" × ")}${where}: `;
+  const when = own(limit, "when");
+  const isNo = own(when, "is") === 0;
+  const only = isPlain(when)
+    ? `when ${shown(own(when, "variable"))} is ${isNo ? "no" : "yes"}, `
+    : "";
+  const soft = own(limit, "soft");
+  const missed = isPlain(soft)
+    ? `, or ${amountText(model, own(soft, "penalty"))} for each unit missed`
+    : "";
+  return `${each}${only}${side} ${op} ${amountText(model, limit.rhs)}${missed}`;
 }
 
 /** The names a list's new rows get: `<prefix>_<n>`, `n` counting on from the highest of any id
@@ -374,7 +415,8 @@ export function renamedNode(node: unknown, rename: (text: string) => string): un
   return made;
 }
 
-/** The names of the decisions that the expressions of the plan hold, as they are written. */
+/** The names of the decisions that the expressions of the plan hold, and those that a limit
+ * depends on, as they are written. */
 function namesInExpressions(model: Model): string[] {
   const names: string[] = [];
   for (const { holder } of holders(model)) {
@@ -382,6 +424,10 @@ function namesInExpressions(model: Model): string[] {
       names.push(text);
       return text;
     });
+  }
+  for (const { item } of constraintsOf(model)) {
+    const name = own(own(item, "when"), "variable");
+    if (typeof name === "string") names.push(name);
   }
   return names;
 }
@@ -576,6 +622,13 @@ export function renameDecisions(model: Model, names: ReadonlyMap<number, string>
     });
     if (!sameValue(before, value))
       edits.push({ edit: "set_path", path: `${path}/expression`, value });
+  }
+  for (const { index, item } of constraintsOf(model)) {
+    const name = own(own(item, "when"), "variable");
+    const use = typeof name === "string" ? named(name, moved) : null;
+    if (use === null) continue;
+    const value = `${to.get(use.decision)}${use.members}`;
+    edits.push({ edit: "set_path", path: `/constraints/${index}/when/variable`, value });
   }
   return edits;
 }
