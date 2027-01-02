@@ -450,6 +450,33 @@ export interface PlanLimit {
   tight: boolean;
   slack: number | null;
   dual: number | null;
+  /** What the limit is worth and how far (issue 1157), where the run told it. */
+  worth?: LimitWorth;
+}
+
+/** Between which numbers of a limit its worth holds, `null` for no end; where more limits meet
+ * than fix the plan, what one `more` and one `less` of it change the goal by, `null` where that
+ * leaves no plan; and, only for a plan with whole numbers, the change that `oneMore` brings. */
+export interface LimitWorth {
+  from: number | null;
+  to: number | null;
+  sides: { more: number | null; less: number | null } | null;
+  oneMore?: number | null;
+}
+
+function worthOf(limit: Record<string, unknown>): LimitWorth | null {
+  const range = isRecord(limit.range) ? limit.range : null;
+  const whole = "one_more" in limit;
+  if (range === null && !whole) return null;
+  return {
+    from: numberOrNull(range?.from) ?? null,
+    to: numberOrNull(range?.to) ?? null,
+    sides:
+      "more" in limit || "less" in limit
+        ? { more: numberOrNull(limit.more) ?? null, less: numberOrNull(limit.less) ?? null }
+        : null,
+    ...(whole ? { oneMore: numberOrNull(limit.one_more) ?? null } : {}),
+  };
 }
 
 export interface Solution {
@@ -461,18 +488,19 @@ export interface Solution {
 
 function limitsOf(constraints: unknown): PlanLimit[] {
   if (!isRecord(constraints)) return [];
-  return Object.entries(constraints).flatMap(([name, value]) =>
-    isRecord(value)
-      ? [
-          {
-            name,
-            tight: value.tight === true,
-            slack: numberOrNull(value.slack) ?? null,
-            dual: numberOrNull(value.dual) ?? null,
-          },
-        ]
-      : [],
-  );
+  return Object.entries(constraints).flatMap(([name, value]) => {
+    if (!isRecord(value)) return [];
+    const worth = worthOf(value);
+    return [
+      {
+        name,
+        tight: value.tight === true,
+        slack: numberOrNull(value.slack) ?? null,
+        dual: numberOrNull(value.dual) ?? null,
+        ...(worth === null ? {} : { worth }),
+      },
+    ];
+  });
 }
 
 /** An optimization run's solution (spec 2: `status`, `objective`, `variables`, `constraints`). */

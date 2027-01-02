@@ -12,7 +12,7 @@ import { rowsHeight } from "../charts/names";
 import { useRowLight } from "../charts/RowLight";
 import { LoadedWhenShown, partOf } from "../components/LoadedWhenShown";
 import { decisionsOption, drawnDecisions, leftOutText } from "./charts";
-import { NO_DUAL, planNumber, roomText, UNDEFINED } from "./display";
+import { planNumber, roomText, UNDEFINED } from "./display";
 import { frontCell, frontName, pointName, shownTradeOff } from "./front";
 import { NoPlanReasons } from "./NoPlanReasons";
 import { type PagedColumn, PagedTable } from "./PagedTable";
@@ -30,6 +30,7 @@ import {
   type TradeOff,
 } from "./summary";
 import { Front } from "./TradeOffFront";
+import { rangeText, worthOfMore, worthSentences, worthText } from "./worth";
 
 const SCENARIOS = partOf(() => import("./ScenarioPlans").then((module) => module.ScenarioPlans));
 
@@ -51,10 +52,17 @@ const limitColumns = (noise: number): PagedColumn<PlanLimit>[] => [
   { heading: "Room left", value: ({ slack }) => slack, text: roomText },
   {
     heading: "Goal change per unit more, at best",
-    value: ({ dual }) => dual,
-    text: ({ dual }) => (dual === null ? NO_DUAL : planNumber(dual, noise)),
+    value: worthOfMore,
+    text: (limit) => worthText(limit, noise),
   },
 ];
+
+/** The range of each limit, in a run that told it (issue 1157). */
+const RANGE: PagedColumn<PlanLimit> = {
+  heading: "Holds while the limit is",
+  value: ({ worth }) => worth?.to ?? worth?.from ?? null,
+  text: rangeText,
+};
 
 /** What a limit's figure promises: a bound, not a gain (issue 1018). */
 export const AT_BEST =
@@ -307,9 +315,15 @@ function Plan({
     [noise],
   );
   const columnsOfLimits = useMemo(
-    () => limitColumns(noise.duals).slice(0, hasDuals ? undefined : -1),
-    [noise, hasDuals],
+    () => [
+      ...limitColumns(noise.duals).slice(0, hasDuals ? undefined : -1),
+      ...(solution.limits.some(({ worth }) => worth !== undefined && worth.oneMore === null)
+        ? [RANGE]
+        : []),
+    ],
+    [solution, noise, hasDuals],
   );
+  const told = useMemo(() => worthSentences(solution.limits, noise.duals), [solution, noise]);
   const drawn = useMemo(() => drawnDecisions(solution), [solution]);
   const draw = useMemo(() => decisionsOption(solution, drawn), [solution, drawn]);
   const leftOut = leftOutText(drawn);
@@ -348,7 +362,16 @@ function Plan({
           columns={columnsOfLimits}
         />
       ) : null}
-      {solution.limits.some(({ dual }) => dual !== null && dual !== 0) ? (
+      {told.length > 0 ? (
+        <ul className="limit-worths" aria-label="What the limits are worth">
+          {told.map((text) => (
+            <li key={text}>{text}</li>
+          ))}
+        </ul>
+      ) : null}
+      {solution.limits.some(
+        ({ dual, worth }) => worth === undefined && dual !== null && dual !== 0,
+      ) ? (
         <p className="chart-caption">{AT_BEST}</p>
       ) : null}
     </>

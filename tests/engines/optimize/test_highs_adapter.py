@@ -159,7 +159,7 @@ def test_the_product_mix_solution_has_the_spec_2_layout(tmp_path: Path) -> None:
     assert solution["variables"] == pytest.approx({"chairs": 24, "tables": 14}, rel=1e-12)
     assert list(solution["constraints"]) == ["wood", "labour"]
     for item in solution["constraints"].values():
-        assert list(item) == ["tight", "slack", "dual"]
+        assert list(item) == ["tight", "slack", "dual", "range"]
         assert item["tight"] is True and abs(item["slack"]) <= 1e-6
 
 
@@ -181,6 +181,7 @@ def test_a_constraint_with_room_is_not_tight(tmp_path: Path) -> None:
         "tight": False,
         "slack": pytest.approx(62),
         "dual": 0.0,
+        "range": {"from": pytest.approx(38), "to": None},
     }
 
 
@@ -346,6 +347,7 @@ def test_an_indexed_model_solves_to_the_benchmark_plan_by_expanded_names(tmp_pat
         "tight": False,
         "slack": pytest.approx(30),
         "dual": 0.0,
+        "range": {"from": pytest.approx(270), "to": None},
     }
     assert solution["constraints"]["supply[centre]"]["tight"]
 

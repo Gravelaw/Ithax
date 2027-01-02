@@ -16,7 +16,6 @@ import {
   isShown,
   meanText,
   metricWords,
-  NO_DUAL,
   planNumber,
   rangeText,
   roomText,
@@ -45,6 +44,7 @@ import {
   solutionOf,
   warningsOf,
 } from "./summary";
+import { worthSentences, worthText } from "./worth";
 
 /** The rules' names in plain words (spec 4 "Findings in plain language"). */
 export const RULE_NAMES: Readonly<Record<string, string>> = {
@@ -283,12 +283,12 @@ export function reportBlocks(
     heading("Limits");
     for (const limit of solution.limits) {
       const slack = roomText(limit);
-      const dual = limit.dual === null ? NO_DUAL : planNumber(limit.dual, noise.duals);
       line(
         `${limit.name}: ${limit.tight ? "fully used" : "not fully used"}, slack ${slack}, ` +
-          `goal change per unit more, at best ${dual}`,
+          `goal change per unit more, at best ${worthText(limit, noise.duals)}`,
       );
     }
+    for (const text of worthSentences(solution.limits, noise.duals)) line(text);
     if (tradeOff !== null) {
       heading("Trade-off");
       if (tradeOff.points.length === 0) line(emptyText(tradeOff));

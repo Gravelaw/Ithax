@@ -13,6 +13,7 @@ program the bound of the search.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
@@ -125,11 +126,7 @@ class Program:
         """One solve with HiGHS's ``options``. ``interrupt``, asked while HiGHS searches, ends it
         once it is true; HiGHS does not ask in its presolve, nor in the first linear program of
         a whole-number one. What ``interrupt`` raises is raised here."""
-        highs = highspy.Highs()  # type: ignore[no-untyped-call]
-        highs.setOptionValue("output_flag", False)
-        for name, value in options.items():
-            highs.setOptionValue(name, value)
-        _share_threads(options.get("threads", 0))
+        highs = _started(options)
         raised = [] if interrupt is None else _ask(highs, interrupt)
         if highs.passModel(self._lp()) == highspy.HighsStatus.kError:
             return Results(Condition.error)
@@ -155,6 +152,81 @@ class Program:
             solution.col_value if solution.value_valid else (),
             solution.row_dual if solution.dual_valid else None,
         )
+
+
+@dataclass(frozen=True)
+class Ranged:
+    """A linear plan's goal and, by row, its dual and the numbers of the limit from ``low`` to
+    ``high`` over which HiGHS's basis, and so the dual, stays as it is."""
+
+    objective: float
+    duals: Sequence[float]
+    low: Sequence[float]
+    high: Sequence[float]
+
+
+class Ranging:
+    """A linear program that HiGHS holds solved, to ask what its limits are worth, and to solve
+    again with one of them moved: each solve starts from the plan before."""
+
+    def __init__(
+        self, program: Program, options: Mapping[str, Any], interrupt: Callable[[], bool]
+    ) -> None:
+        self.program = program
+        self._highs = _started(options)
+        self._raised = _ask(self._highs, interrupt)
+        self._highs.passModel(program._lp())
+        #: Whether the last solve left no plan.
+        self.is_impossible = False
+
+    def now(self) -> Ranged | None:
+        """The plan as the program stands; ``None`` when it has none, or none was found."""
+        self._highs.run()
+        if self._raised:
+            raise self._raised[0]
+        ending = self._highs.getModelStatus()
+        self.is_impossible = ending == highspy.HighsModelStatus.kInfeasible
+        if ending != highspy.HighsModelStatus.kOptimal:
+            return None
+        status, ranging = self._highs.getRanging()
+        if status == highspy.HighsStatus.kError or not ranging.valid:
+            return None
+        solution = self._highs.getSolution()
+        low, high = list(ranging.row_bound_dn.value_), list(ranging.row_bound_up.value_)
+        # The plan does not rest on a row in the basis, which HiGHS ranges in another sense: it
+        # can move away from what the plan uses without end.
+        for row, held in enumerate(self._highs.getBasis().row_status):
+            if held == highspy.HighsBasisStatus.kBasic:
+                reached = solution.row_value[row]
+                low[row] = (
+                    -math.inf if self.program.row_upper[row] == highspy.kHighsInf else reached
+                )
+                high[row] = (
+                    math.inf if self.program.row_lower[row] == -highspy.kHighsInf else reached
+                )
+        objective = float(self._highs.getInfo().objective_function_value)
+        return Ranged(objective, list(solution.row_dual), low, high)
+
+    def moved(self, row: int, at: float, to: float) -> Ranged | None:
+        """``now`` with the limit ``row``, whose number is ``at``, at ``to``; it is then put
+        back."""
+        lower, upper = self.program.row_lower[row], self.program.row_upper[row]
+        ends = [to if end == at else end for end in (lower, upper)]
+        self._highs.changeRowBounds(row, *ends)
+        try:
+            return self.now()
+        finally:
+            self._highs.changeRowBounds(row, lower, upper)
+
+
+def _started(options: Mapping[str, Any]) -> highspy.Highs:
+    """HiGHS with ``options``, silent."""
+    highs = highspy.Highs()  # type: ignore[no-untyped-call]
+    highs.setOptionValue("output_flag", False)
+    for name, value in options.items():
+        highs.setOptionValue(name, value)
+    _share_threads(options.get("threads", 0))
+    return highs
 
 
 def _share_threads(threads: int) -> None:
