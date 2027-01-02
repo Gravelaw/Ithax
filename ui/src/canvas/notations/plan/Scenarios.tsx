@@ -15,7 +15,7 @@ import {
   planScenarios,
   removeScenario,
   renameScenario,
-  scenarioCalled,
+  scenarioAt,
   scenarioParameters,
   scenarioValue,
 } from "./scenarios";
@@ -91,7 +91,7 @@ export function Scenarios({ ctx }: { ctx: PlanContext }) {
 
 function ScenarioRow({
   ctx,
-  scenario: { index, id, set },
+  scenario,
   columns,
   others,
 }: {
@@ -101,6 +101,7 @@ function ScenarioRow({
   /** The other scenarios' names. */
   others: readonly string[];
 }) {
+  const { index, id, set } = scenario;
   const base = `/scenarios/${index}`;
   const pathOf = (name: string) => `${base}/set${pointer([name])}`;
   const left = besides(ctx.issues, base, [`${base}/id`, ...columns.map(pathOf)]);
@@ -108,7 +109,7 @@ function ScenarioRow({
     <RowField
       {...{ ctx, path, label, value, ...more }}
       keeps={`plan scenario ${id} ${place}`}
-      isThere={(model) => scenarioCalled(model, id) !== undefined}
+      isThere={(model) => scenarioAt(model, scenario) !== undefined}
     />
   );
   return (
@@ -117,7 +118,7 @@ function ScenarioRow({
         <td>
           {field(`${base}/id`, "name", `Name of scenario ${index + 1}`, id, {
             undo: (name) => `rename scenario ${id} to ${name}`,
-            edits: (model, name) => renameScenario(model, id, name),
+            edits: (model, name) => renameScenario(model, scenario, name),
             refuses: (name) => takenWhy(name, others, "scenario"),
           })}
         </td>
@@ -126,7 +127,7 @@ function ScenarioRow({
             {field(pathOf(name), name, `${name} in ${id}`, shown(own(set, name)), {
               blank: shown(parameterOf(ctx.model, name)?.value),
               undo: () => `set ${name} in scenario ${id}`,
-              edits: (model, typed) => scenarioValue(model, id, name, typed),
+              edits: (model, typed) => scenarioValue(model, scenario, name, typed),
             })}
           </td>
         ))}
@@ -134,7 +135,9 @@ function ScenarioRow({
           <RemoveButton
             label={`Remove scenario ${id}`}
             readOnly={ctx.readOnly}
-            onRemove={() => ctx.edit(`remove scenario ${id}`, (model) => removeScenario(model, id))}
+            onRemove={() =>
+              ctx.edit(`remove scenario ${id}`, (model) => removeScenario(model, scenario))
+            }
           />
         </td>
         <MarkCell item={markOf(ctx.marks, "scenarios", id)} subject={`scenario ${id}`} />

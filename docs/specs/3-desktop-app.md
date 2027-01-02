@@ -984,7 +984,7 @@ Each notation has its own rule below.
   Renaming, removing and the Diagram read one resolver (`references` in `ui/src/canvas/notations/plan/plan.ts`) that maps each coefficient key (an id or `id[...]`) and each term to its declared decision.
   Renaming a decision also renames the terms that name it and the coefficients keyed by its expanded names (`ship[north,park]` in a `linear`), and removing one removes them, in the same batch (review of PR #53).
   The Run monitor and Results show the expanded names the service reports (`ship[north,city]`).
-  A block of cells copied in a spreadsheet and pasted into a field of the decisions, the goal or the limits fills that field and those to the right and below, in one batch and one undo step (#822).
+  A block of cells copied in a spreadsheet and pasted into a field of the decisions, the goal, the limits or the scenarios fills that field and those to the right and below, in one batch and one undo step (#822).
   Rows past the last are added; the goal takes a row or a column.
   An empty cell takes a coefficient or a bound out, and leaves a name, a kind, a "Must be" or a limit as it is.
   A block of limits whose last column would fall on "Must be" and has a digit but none of its words ("at most", "at least", "exactly") gives the limits themselves, "1,234" and "240 h" too, since a sheet often has the hours right after the uses; such cells with a further column after them are refused (#1139).

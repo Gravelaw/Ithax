@@ -37,10 +37,17 @@ export function scenarioParameters(model: Model): string[] {
   return [...new Set([...parameterNames(model), ...set])];
 }
 
-/** The one scenario called `id`; `undefined` when none is, or two are. */
-export function scenarioCalled(model: Model, id: string): PlanScenario | undefined {
+/** A row of the table: a scenario's name, and its place when the row was drawn. */
+export type ScenarioRow = Pick<PlanScenario, "id" | "index">;
+
+/** The scenario of a row: the one at its place while it has the name there, so that two of one
+ * name can be told apart and repaired; else the only one of that name, wherever it is now. */
+export function scenarioAt(model: Model, { id, index }: ScenarioRow): PlanScenario | undefined {
   const found = planScenarios(model).filter((scenario) => scenario.id === id);
-  return found.length === 1 ? found[0] : undefined;
+  return (
+    found.find((scenario) => scenario.index === index) ??
+    (found.length === 1 ? found[0] : undefined)
+  );
 }
 
 export function addScenario(model: Model): Edit[] {
@@ -51,25 +58,25 @@ export function addScenario(model: Model): Edit[] {
     : [{ edit: "set_path", path: "/scenarios", value: [value] }];
 }
 
-export function removeScenario(model: Model, id: string): Edit[] | null {
-  const found = scenarioCalled(model, id);
+export function removeScenario(model: Model, row: ScenarioRow): Edit[] | null {
+  const found = scenarioAt(model, row);
   return found === undefined ? null : [{ edit: "remove_path", path: `/scenarios/${found.index}` }];
 }
 
-export function renameScenario(model: Model, id: string, name: string): Edit[] | null {
-  const found = scenarioCalled(model, id);
-  if (found === undefined || name === id) return null;
+export function renameScenario(model: Model, row: ScenarioRow, name: string): Edit[] | null {
+  const found = scenarioAt(model, row);
+  if (found === undefined || name === row.id) return null;
   return [{ edit: "set_path", path: `/scenarios/${found.index}/id`, value: name }];
 }
 
 /** Gives the parameter `name` a value in a scenario; emptied, it is as written there. */
 export function scenarioValue(
   model: Model,
-  id: string,
+  row: ScenarioRow,
   name: string,
   typed: string,
 ): Edit[] | null {
-  const found = scenarioCalled(model, id);
+  const found = scenarioAt(model, row);
   if (found === undefined) return null;
   const path = pointer(["scenarios", found.index, "set", name]);
   if (typed.trim() === "") {

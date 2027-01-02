@@ -37,23 +37,36 @@ describe("a plan's scenarios (issue 835)", () => {
 
   it("take a value, and give it up when it is emptied", () => {
     const path = "/scenarios/0/set/hours";
-    expect(scenarioValue(model, "more", "hours", "600")).toEqual([
+    expect(scenarioValue(model, { id: "more", index: 0 }, "hours", "600")).toEqual([
       { edit: "set_path", path, value: 600 },
     ]);
-    expect(scenarioValue(model, "more", "hours", "500")).toBeNull();
-    expect(scenarioValue(model, "more", "hours", " ")).toEqual([{ edit: "remove_path", path }]);
-    expect(scenarioValue(model, "more", "least", "")).toBeNull();
+    expect(scenarioValue(model, { id: "more", index: 0 }, "hours", "500")).toBeNull();
+    expect(scenarioValue(model, { id: "more", index: 0 }, "hours", " ")).toEqual([
+      { edit: "remove_path", path },
+    ]);
+    expect(scenarioValue(model, { id: "more", index: 0 }, "least", "")).toBeNull();
   });
 
-  it("are renamed and removed by name, but not where two have it", () => {
-    expect(renameScenario(model, "more", "busy")).toEqual([
+  it("of one name are told apart by their places, so that they can be repaired", () => {
+    expect(renameScenario(model, { id: "twice", index: 3 }, "busy")).toEqual([
+      { edit: "set_path", path: "/scenarios/3/id", value: "busy" },
+    ]);
+    expect(removeScenario(model, { id: "twice", index: 2 })).toEqual([
+      { edit: "remove_path", path: "/scenarios/2" },
+    ]);
+  });
+
+  it("are renamed and removed by name once moved, but not where two have it", () => {
+    expect(renameScenario(model, { id: "more", index: 0 }, "busy")).toEqual([
       { edit: "set_path", path: "/scenarios/0/id", value: "busy" },
     ]);
-    expect(removeScenario(model, "more")).toEqual([{ edit: "remove_path", path: "/scenarios/0" }]);
+    expect(removeScenario(model, { id: "more", index: 0 })).toEqual([
+      { edit: "remove_path", path: "/scenarios/0" },
+    ]);
     for (const made of [
-      renameScenario(model, "twice", "busy"),
-      removeScenario(model, "twice"),
-      scenarioValue(model, "twice", "hours", "1"),
+      renameScenario(model, { id: "twice", index: 9 }, "busy"),
+      removeScenario(model, { id: "twice", index: 9 }),
+      scenarioValue(model, { id: "twice", index: 9 }, "hours", "1"),
     ]) {
       expect(made).toBeNull();
     }

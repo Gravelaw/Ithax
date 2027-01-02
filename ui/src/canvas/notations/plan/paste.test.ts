@@ -336,3 +336,60 @@ describe("a block pasted into a table or a set of an indexed plan", () => {
     });
   });
 });
+
+describe("a block pasted into the scenarios (issue 835)", () => {
+  const varied = (): Model => ({
+    ...mix(),
+    parameters: { hours: { type: "number", value: 450 }, growth: { type: "number", value: 1 } },
+    scenarios: [
+      { id: "more", set: { hours: 500, growth: 2 } },
+      { id: "less", set: {} },
+    ],
+  });
+
+  it("fills them right and down, and adds those past the last", () => {
+    expect(paste("/scenarios/0/id", "busy\t600\t\n\t1,234.5\t1\nquiet\t1\t2", varied())).toEqual({
+      label: "paste 9 cells into the scenarios",
+      edits: [
+        { edit: "set_path", path: "/scenarios/0/id", value: "busy" },
+        { edit: "set_path", path: "/scenarios/0/set", value: { hours: 600 } },
+        { edit: "set_path", path: "/scenarios/1/set", value: { hours: 1234.5, growth: 1 } },
+        {
+          edit: "set_path",
+          path: "/scenarios/-",
+          value: { id: "quiet", set: { hours: 1, growth: 2 } },
+        },
+      ],
+    });
+  });
+
+  it("names the rows it adds from a column of values", () => {
+    expect(paste("/scenarios/1/set/growth", "3\n4\n5", varied())).toEqual({
+      label: "paste 3 cells into the scenarios",
+      edits: [
+        { edit: "set_path", path: "/scenarios/1/set", value: { growth: 3 } },
+        {
+          edit: "set_path",
+          path: "/scenarios/-",
+          value: { id: "scenario_1", set: { growth: 4 } },
+        },
+        {
+          edit: "set_path",
+          path: "/scenarios/-",
+          value: { id: "scenario_2", set: { growth: 5 } },
+        },
+      ],
+    });
+  });
+
+  it("is refused where it is too wide, doubles a name or is for the parameters", () => {
+    for (const [path, block, why] of [
+      ["/scenarios/0/set/growth", "1\t2", /only 1 column fits from this cell on \(growth\)/],
+      ["/scenarios/0/id", "a\nmore\na", /two scenarios would have the name a/],
+      ["/parameters/hours/value", "1\t2", /one cell at a time/],
+    ] as const) {
+      expect(paste(path, block, varied())).toEqual({ refused: expect.stringMatching(why) });
+    }
+    expect(paste("/scenarios/0/set/gone", "1\t2", varied())).toBeNull();
+  });
+});
