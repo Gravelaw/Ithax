@@ -45,7 +45,7 @@ async function limits(page: Page, all: readonly Limit[]): Promise<void> {
 
 /** Chooses SCIP where the plan offers it, runs, and opens the results. */
 async function solved(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Solve with SCIP" }).click();
+  await page.getByRole("button", { name: "Solve with SCIP", exact: true }).click();
   await settled(page);
   await expect(page.locator(".problems [role=status]")).toHaveText("No problems");
   await page.getByRole("banner").getByRole("button", { name: "Run", exact: true }).click();
