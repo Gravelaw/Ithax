@@ -121,7 +121,9 @@ describe("what is to fill in", () => {
   it("tells the service's own issues apart", () => {
     const told = worded.cases.flatMap(({ issues }) => issues.filter(({ code }) => code === "E122"));
     expect(told.length).toBeGreaterThan(0);
-    const rest = told.filter(({ path }) => /(weights|matches|conditions|distance_to|time_to)\//.test(path));
+    const rest = told.filter(({ path }) =>
+      /(weights|matches|conditions|distance_to|time_to)\//.test(path),
+    );
     // No model here holds anything, so all but an entry of a table are absent.
     const { unset, error } = byLook(told as Issue[], { components: [] } as unknown as Model);
     expect(error).toEqual(rest);
