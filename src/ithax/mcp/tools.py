@@ -953,7 +953,7 @@ GET_RUN_STATUS = ToolSpec(
         "null unless the run failed, and then an issue with its code (E190 "
         "the engine failed, E191 the service restarted, E192 the run exceeded its time or "
         "memory limit, E196 items circle blocks that take no time, E524 no plan meets the "
-        "model's own limits). Poll every few "
+        "model's own limits, E560 the disk is full). Poll every few "
         "seconds until the state is done, failed or "
         "cancelled; results exist for done, and for a stopped run with partial."
     ),

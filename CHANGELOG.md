@@ -167,6 +167,9 @@ Python package (owner decision F7, 2026-11-13).
   chance, not the step (#806).
 - The largest, smallest and mean values of system dynamics and agent models now count every step.
   A peak between two recorded points was missed (#808).
+- A disk that fills during a run no longer leaves the run "running" for good: the run goes on if only
+  its progress could not be written, and otherwise fails and says that a disk is full. Run on a
+  full disk, or in a project that can only be read, says so and leaves nothing behind (#812).
 - An undo no longer erases a change that another program made to a project's model file, such as an
   editor or a `git pull`. The change is taken in as a new revision, and the canvas shows it for
   review (#811).

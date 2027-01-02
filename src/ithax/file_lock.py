@@ -16,6 +16,7 @@ used, so this module imports on every platform.
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib
 import os
 from pathlib import Path
@@ -53,6 +54,15 @@ class PosixLocker:
     def lock(self, fd: int) -> bool:
         try:
             self._fcntl.flock(fd, self._fcntl.LOCK_EX | self._fcntl.LOCK_NB)
+        except OSError as refused:
+            return refused.errno == errno.EBADF and self._share(fd)
+        return True
+
+    def _share(self, fd: int) -> bool:
+        """NFS gives an exclusive lock only to a file open for writing. A shared one, refused
+        while another holds the exclusive one, tells as much of a file opened to read."""
+        try:
+            self._fcntl.flock(fd, self._fcntl.LOCK_SH | self._fcntl.LOCK_NB)
         except OSError:
             return False
         return True
@@ -98,15 +108,18 @@ class RunLock:
 
     def release(self, *, remove: bool = False) -> None:
         """Releases the lock and closes the file, then removes it when ``remove``; a
-        second call does nothing."""
+        second call does nothing. Never raises: whoever lets go is done with the lock, and a
+        file that cannot be removed (another program has it open, the disk may only be read or is
+        gone) is left there, its lock free (#812)."""
         if self._fd is None:
             return
         fd, self._fd = self._fd, None
-        self._locker.unlock(fd)
-        os.close(fd)
+        with contextlib.suppress(OSError):
+            self._locker.unlock(fd)
+        with contextlib.suppress(OSError):  # which releases it too
+            os.close(fd)
         if remove:
-            # Released already: a file that something else keeps open for good may stay.
-            with contextlib.suppress(PermissionError):
+            with contextlib.suppress(OSError):
                 files.remove(self.path)
 
 
@@ -118,24 +131,39 @@ def take_lock(path: Path, *, create: bool = True, locker: Locker | None = None) 
     chosen = default_locker() if locker is None else locker
     flags = os.O_RDWR | (os.O_CREAT if create else 0)
     fd = os.open(path, flags, 0o644)
-    if not chosen.lock(fd):
+    try:
+        if not chosen.lock(fd):
+            raise BlockingIOError(f"the lock {path} is held by another process")
+        if create:
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, str(os.getpid()).encode("ascii"))
+    except BaseException:  # a full disk: closed, or the lock would be held for good
         os.close(fd)
-        raise BlockingIOError(f"the lock {path} is held by another process")
-    if create:
-        os.ftruncate(fd, 0)
-        os.lseek(fd, 0, os.SEEK_SET)
-        os.write(fd, str(os.getpid()).encode("ascii"))
+        raise
     return RunLock(path, fd, chosen)
+
+
+def _open_to_ask(path: Path) -> int:
+    """``path`` opened to ask for its lock: for reading alone where it may only be read."""
+    try:
+        return os.open(path, os.O_RDWR)
+    except OSError as refused:
+        if refused.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+            raise
+        return os.open(path, os.O_RDONLY)
 
 
 def is_held(path: Path, *, locker: Locker | None = None) -> bool:
     """Whether a live process holds the lock on ``path``; ``False`` when the file is
     missing. The lock is not kept."""
+    chosen = default_locker() if locker is None else locker
     try:
-        lock = take_lock(path, create=False, locker=locker)
+        fd = _open_to_ask(path)
     except FileNotFoundError:
         return False
-    except BlockingIOError:
-        return True
-    lock.release()
-    return False
+    if chosen.lock(fd):
+        RunLock(path, fd, chosen).release()
+        return False
+    os.close(fd)
+    return True

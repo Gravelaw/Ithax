@@ -38,6 +38,7 @@ from ithax.model.domain import solved_once
 from ithax.model.issues import Issue
 from ithax.model.model import Model
 from ithax.runs.channel import receive_task, send
+from ithax.runs.disk import issue_of
 from ithax.runs.groups import lead_group
 from ithax.runs.reports import Report, progress_report
 from ithax.runs.summary import build_summary
@@ -230,9 +231,8 @@ def hold_results(held: Path, results: Results, summary: Mapping[str, Any]) -> No
 
 def how_it_failed(step: str) -> Report:
     """What a run ends with for the exception being handled, raised in ``step``: the issue of
-    a run that its model stopped (#74), or an engine's error."""
-    stopped = sys.exception()
-    issue = stopped.issue if isinstance(stopped, RunIssue) else None
+    a run that its model (#74) or a full disk stopped, or an engine's error."""
+    issue = issue_of(sys.exception())
     kind: Literal["issue", "error"] = "error" if issue is None else "issue"
     return Report(kind, text=traceback.format_exc(), step=step, issue=issue)
 

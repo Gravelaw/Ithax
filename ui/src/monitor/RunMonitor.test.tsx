@@ -343,6 +343,26 @@ describe("following the run", () => {
     expect(within(screen.getByRole("table")).getByText("Failed")).toBeVisible();
   });
 
+  it("says that the disk is full, and what to do, for a run it stopped (issue 812)", async () => {
+    const error = {
+      code: "E560",
+      severity: "error" as const,
+      component: null,
+      path: "",
+      message: "A disk that the run writes to is full, so the run stopped.",
+      hint: "Free some space on the disk that holds the project, and on the one that holds temporary files when that is another, then run again.",
+    };
+    const fake = new FakeService().answer("GET /v1/projects/p1/runs", [
+      aRun({ state: "failed", error }),
+    ]);
+    monitor(fake);
+    const socket = await runSocket(fake);
+    act(() => socket.emit({ type: "state", state: "failed" }));
+    expect(await screen.findByText(error.message)).toBeVisible();
+    expect(screen.getByText(error.hint)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+  });
+
   it("shows the newest list of runs, whichever is answered last (issue 589)", async () => {
     const fake = new FakeService().answer("GET /v1/projects/p1/runs", [aRun({ state: "running" })]);
     const client = fake.client();

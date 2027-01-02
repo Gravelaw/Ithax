@@ -37,7 +37,8 @@ confirmation with the ``search`` object, and the manifest names the search metho
 Optuna version in ``optimizer``.
 
 For the service (AKS-112): ``on_state`` is told of every state change after the manifest is
-written, and ``on_progress`` of every progress report with its message; ``create`` takes a
+written, or could not be (``is_written``), and ``on_progress`` of every progress report with its
+message; ``create`` takes a
 ``target`` that overrides the file's ``run.target`` and is recorded in the manifest;
 ``cancel`` says whether it was accepted; ``interrupt`` stops a run as a cancel does but ends
 it ``failed`` with E191, for a service that stops while the run is unfinished.
@@ -58,10 +59,11 @@ import multiprocessing
 import os
 import signal
 import socket
+import sys
 import threading
 import time
 import traceback
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from multiprocessing.connection import Connection
@@ -83,6 +85,7 @@ from ithax.model.units import in_unit
 from ithax.runs.cancel import RunCancel
 from ithax.runs.channel import ChildLink
 from ithax.runs.column_reads import ColumnReads
+from ithax.runs.disk import abandon, issue_of, no_room, refusal
 from ithax.runs.drive_child import DONE, STOPPED, Relay, drive_main, search_main
 from ithax.runs.fidelity import sketched
 from ithax.runs.groups import adopt_group, end_group
@@ -137,6 +140,7 @@ __all__ = [
     "describe_seconds",
     "engine_error",
     "limit_issue",
+    "making",
     "now",
     "recover_interrupted",
 ]
@@ -213,6 +217,19 @@ class RunRefused(Exception):
         self.issues = issues
         codes = ", ".join(issue.code for issue in issues)
         super().__init__(f"the run was refused: {codes}")
+
+
+@contextlib.contextmanager
+def making(runs_root: Path) -> Iterator[None]:
+    """Where a run is made in ``runs_root``: ``RunRefused`` (E560, E186) when its disk has no
+    room for one or its folder cannot be written (#812)."""
+    full = no_room(runs_root)
+    if full is not None:
+        raise RunRefused((full,))
+    try:
+        yield
+    except OSError as error:
+        raise RunRefused((refusal(runs_root, error),)) from error
 
 
 def describe_seconds(seconds: float) -> str:
@@ -439,14 +456,17 @@ class LocalTarget:
         return Prepared(local, remote, requested=target is not None)
 
     def start(self, prepared: Prepared) -> LocalRun:
-        """The rest of ``create``: the remote host's check, then the run, ``queued``."""
+        """The rest of ``create``: the remote host's check, then the run, ``queued``. E560 or
+        E186 when its folder cannot be made, and nothing of it stays."""
         if prepared.remote is None:
-            return LocalRun(*prepared.local)
+            with making(self.runs_root):
+                return LocalRun(*prepared.local)
         # Last: it reaches another machine.
         unusable, workers = prepared.remote.check(prepared.local[4], requested=prepared.requested)
         if unusable is not None:
             raise RunRefused((unusable,))
-        return prepared.remote.new_run(workers, local=prepared.local)
+        with making(self.runs_root):
+            return prepared.remote.new_run(workers, local=prepared.local)
 
     def _checked(
         self,
@@ -592,32 +612,55 @@ class LocalRun:
         self.folder = folder
         self._log = RunLog(folder)
         self.engine_folder = folder / ENGINE_FOLDER
-        self._lock: RunLock | None = take_lock(folder / LOCK_FILE)
+        self._lock: RunLock | None = None
+        try:
+            manifest = self._first_manifest(model, columns, created, chain_inputs)
+            self._write_start(model_file, columns, manifest)
+        except BaseException:
+            abandon(folder, self._lock)
+            raise
+        self.log("state queued")
+
+    def _first_manifest(
+        self,
+        model: Model,
+        columns: tuple[ColumnSnapshot, ...],
+        created: datetime,
+        chain_inputs: Sequence[Mapping[str, Any]] | None,
+    ) -> dict[str, Any]:
+        """The manifest of the run as it is made, of ``model`` as the file gives it."""
+        target, chosen = self._target, self._experiment_id
+        experiment = next((item for item in model.experiments if item.id == chosen), None)
+        ran = next((item for item in self._model.experiments if item.id == chosen), None)
+        return new_manifest(
+            run_id=self.run_id,
+            project_id=target.project_id,
+            experiment_id=chosen,
+            scenario_ids=[]
+            if experiment is None
+            else [scenario.id for scenario in experiment.scenarios],
+            created=created,
+            host=self.manifest_host(),
+            client=target.client,
+            target=self.manifest_target(),
+            seed=None if experiment is None else experiment.seed,
+            chain_inputs=chain_inputs,
+            replications=None
+            if ran is None or domains()[model.domain].deterministic
+            else ran.replications,
+            **_result_fields(model, chosen, self._adapter, columns),
+        )
+
+    def _write_start(
+        self, model_file: bytes, columns: tuple[ColumnSnapshot, ...], manifest: dict[str, Any]
+    ) -> None:
+        """Takes the lock and writes what a ``queued`` run has in its new folder."""
+        folder = self.folder
+        self._lock = take_lock(folder / LOCK_FILE)
         (folder / MODEL_FILE).write_bytes(model_file)
         write_snapshots(folder, columns)
         self.engine_folder.mkdir()
-        self._manifest = ManifestWriter(
-            folder,
-            new_manifest(
-                run_id=run_id,
-                project_id=target.project_id,
-                experiment_id=experiment_id,
-                scenario_ids=[]
-                if experiment is None
-                else [scenario.id for scenario in experiment.scenarios],
-                created=created,
-                host=self.manifest_host(),
-                client=target.client,
-                target=self.manifest_target(),
-                seed=None if experiment is None else experiment.seed,
-                chain_inputs=chain_inputs,
-                replications=None
-                if ran is None or domains()[model.domain].deterministic
-                else ran.replications,
-                **_result_fields(model, experiment_id, adapter, columns),
-            ),
-        )
-        self.log("state queued")
+        self._manifest = ManifestWriter(folder, manifest)
 
     def manifest_target(self) -> str:
         """The manifest's ``target``."""
@@ -643,6 +686,17 @@ class LocalRun:
         return self._manifest.data
 
     @property
+    def is_written(self) -> bool:
+        """Whether ``manifest.json`` says what ``manifest`` does; not after a write that the
+        folder did not take (#812)."""
+        return self._manifest.is_written
+
+    @property
+    def error(self) -> object:
+        """The issue a failed run ended with."""
+        return self._manifest.data.get("error")
+
+    @property
     def model(self) -> Model:
         """The model the adapter is given: the file's, with the columns of its ``data``
         references read (AKS-113)."""
@@ -654,7 +708,8 @@ class LocalRun:
 
     def move(self, state: JobState, **fields: object) -> None:
         """Moves the run to ``state`` and writes the manifest; a move spec 1 does not allow
-        raises ``StateError``. A final state also sets ``ended`` and releases the lock."""
+        raises ``StateError``. A final state also sets ``ended`` and releases the lock; one that
+        cannot be written is the run's all the same (``is_written``)."""
         with self._mutex:
             check_move(self.state, state)
             if state == "running":
@@ -711,6 +766,10 @@ class LocalRun:
         self.move("failed", error=issue.as_dict(), **fields)
         return "failed"
 
+    def _error(self) -> Issue:
+        """What the exception being handled ends the run with: E190, or E560 for a full disk."""
+        return issue_of(sys.exception()) or engine_error(self._adapter.name)
+
     def execute(self) -> JobState:
         """Runs the run to a final state and returns it; a run that is not ``queued`` is
         left as it is."""
@@ -730,10 +789,13 @@ class LocalRun:
             with self._mutex:
                 if self.state in FINAL_STATES:
                     raise
-                return self._fail(engine_error(self._adapter.name), details)
+                return self._fail(self._error(), details)
 
     def _drive(self) -> JobState:
         """``execute`` once the run is ``running``."""
+        full = no_room(self.folder)  # it may have waited in the queue since it was made
+        if full is not None:
+            return self._fail(full, "the disk has too little room to start")
         task = RunTask(
             type(self._adapter),
             self._model,
@@ -801,7 +863,7 @@ class LocalRun:
             except Exception:
                 discard_results(self.folder)
                 return self._fail(
-                    engine_error(self._adapter.name),
+                    self._error(),
                     "writing the results raised:\n" + traceback.format_exc(),
                 )
             self.move("done", fraction=1.0)
@@ -977,7 +1039,7 @@ class LocalRun:
                 worker.start()
         except Exception:  # no process, file or memory left to start one
             return (
-                engine_error(self._adapter.name),
+                self._error(),
                 f"the {role} could not be started:\n" + traceback.format_exc(),
             )
         pid = worker.pid
@@ -1031,7 +1093,7 @@ class LocalRun:
             details = f"{report.step} raised{where}:\n" + report.text
             return engine_error(self._adapter.name), details
         if report is not None and report.issue is not None:
-            # The model stopped the run (#74): the adapter's own issue, not E190.
+            # The model (#74) or a full disk stopped the run: its own issue, not E190.
             details = f"{report.step} stopped{where} with {report.issue.code}:\n" + report.text
             return report.issue, details
         if report is None and not self._cancel.is_set():
@@ -1189,25 +1251,30 @@ class LocalRun:
             worker.join(POLL_S)
 
 
-def recover_interrupted(runs_root: Path) -> list[str]:
+#: Given the folder and the manifest of an ended run whose end its folder does not take.
+Keep = Callable[[Path, dict[str, Any]], None]
+
+
+def recover_interrupted(runs_root: Path, keep: Keep | None = None) -> list[str]:
     """E191: marks ``failed`` every run in ``runs_root`` whose manifest says ``queued`` or
     ``running`` and whose process is gone (its ``worker.lock`` can be taken, or is
     missing); returns their ``run_id`` values in order. The service calls this on start.
-    A folder that is not a run (``read_run_manifest``) is left as it is (AKS-112).
+    A folder that is not a run (``read_run_manifest``) is left as it is (AKS-112). An end that
+    cannot be written is given to ``keep``; without it that run is left as it is (#812).
     """
     if not runs_root.is_dir():
         return []
     marked: list[str] = []
     for folder in sorted(runs_root.iterdir()):
         try:
-            if _interrupted_run(folder):
+            if _interrupted_run(folder, keep):
                 marked.append(folder.name)
         except OSError:  # a folder that may only be read, or a full disk (#1028)
             _log.warning("The end of the run %s cannot be written.", folder, exc_info=True)
     return marked
 
 
-def _interrupted_run(folder: Path) -> bool:
+def _interrupted_run(folder: Path, keep: Keep | None) -> bool:
     """Whether ``folder`` holds a run whose process is gone, now marked ``failed`` (E191)."""
     manifest = read_run_manifest(folder)
     if manifest is None:
@@ -1224,7 +1291,12 @@ def _interrupted_run(folder: Path) -> bool:
     discard_leftovers(folder)  # never put in place
     check_move(manifest["state"], "failed")
     manifest.update(state="failed", ended=utc_text(now()), error=_interrupted().as_dict())
-    write_manifest(folder, manifest)
+    try:
+        write_manifest(folder, manifest)
+    except OSError:
+        if keep is None:
+            raise
+        keep(folder, manifest)
     RunLog(folder).write(now(), "state failed: E191, the run's process is gone")
     with contextlib.suppress(OSError):  # what cannot be removed never stops the start
         remove(lock_path)

@@ -658,7 +658,7 @@ def test_a_note_that_cannot_be_kept_is_refused(
     def full(*_: object) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("ithax.service.run_service.write_manifest", full)
+    monkeypatch.setattr("ithax.service.run_ends.write_manifest", full)
     refused = client.patch(f"/v1/runs/{done_run}", json={"note": "x"})
     assert (refused.status_code, refused.json()["error"]["code"]) == (400, "E186")
     assert "No space left on device" in refused.json()["error"]["message"]

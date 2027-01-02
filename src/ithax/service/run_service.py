@@ -25,6 +25,8 @@
   its queue place is free (``RunQueue.on_finished``); then its lifetime hold is released.
   Until then the run endpoints show the run as the service last published it, from the
   feed, even though its manifest already says final.
+  An end that the run's folder does not take (a full disk) is kept and shown from memory, and
+  written at a later use of the run or when the service stops (``ithax.service.run_ends``; #812).
 - **Finding.** A run used before is found in the project that had it (``_where``), so no other
   project's folder is looked at. Another ``run_id`` is looked up in the index of each
   registered project, in ``projects.json`` order; the run's manifest is the source of truth
@@ -44,7 +46,8 @@
 
 Errors are spec 3 bodies: 404 with E185 (no such project, run or table, or a run file that
 cannot be read: a ``summary.json`` or ``model.json`` changed outside the product), 400 with E186 (a
-project that cannot be read) or E184, 409 with E188 (not allowed in the run's state).
+project that cannot be read, or whose folder takes no run), E560 (its disk is full) or E184, 409
+with E188 (not allowed in the run's state).
 """
 
 from __future__ import annotations
@@ -61,6 +64,7 @@ from typing import IO, Any
 
 from ithax.engines.adapter import EngineAdapter
 from ithax.engines.registry import installed_engines
+from ithax.files import remove_tree
 from ithax.findings import KeyMeasure, Thresholds, find
 from ithax.model.data import read_data_index
 from ithax.model.issues import Issue
@@ -70,11 +74,11 @@ from ithax.model.model_file import read_model_file
 from ithax.model.validation import meaning_pass
 from ithax.runs.chain import ChainRun
 from ithax.runs.column_reads import CHANGING, ColumnReads, ColumnsUnread
+from ithax.runs.disk import DISK_FULL, refusal
 from ithax.runs.host_folders import HostFolders
 from ithax.runs.ids import RUN_ID_PATTERN
 from ithax.runs.index import RUNS_FOLDER, RunIndex
 from ithax.runs.manager import ExperimentChoiceError
-from ithax.runs.manifest import read_run_manifest, write_manifest
 from ithax.runs.queue import RunQueue
 from ithax.runs.remote import KILL_WAIT_S, HostChecks, RemoteHost, RemoteTarget, Ssh
 from ithax.runs.snapshots import DATA_FOLDER
@@ -85,6 +89,7 @@ from ithax.runs.targets import (
     LocalRun,
     LocalTarget,
     RunRefused,
+    making,
     now,
     recover_interrupted,
 )
@@ -105,6 +110,7 @@ from ithax.service.model_changed import model_changed
 from ithax.service.model_store import ModelStore
 from ithax.service.projects_store import ProjectRegistry, silent
 from ithax.service.recent_findings import RecentFindings
+from ithax.service.run_ends import RunEnds
 from ithax.service.run_feed import RunFeed
 from ithax.service.run_settings import RunSettings
 from ithax.service.run_table import CONVERGENCE, UnreadableTable, read_run_table, write_run_csv
@@ -177,7 +183,8 @@ def _refused(issues: tuple[Issue, ...]) -> ServiceError:
     else:
         listed = "each is" if count == len(errors) else "not all are"
         message = f"The model has {count:,} errors, so it cannot run; {listed} listed in 'issues'."
-    return ServiceError(422, errors[0].code, message, issues)
+    status = 400 if errors[0].code in (PROJECT_FOLDER, DISK_FULL) else 422
+    return ServiceError(status, errors[0].code, message, issues)
 
 
 def _engine(value: object) -> dict[str, Any] | None:
@@ -364,13 +371,14 @@ class RunService:
         self.host_folders = HostFolders(config_dir / HOST_FOLDERS)
         self.host_checks = HostChecks()
         self.feed = RunFeed()
+        self.ends = RunEnds()
         self._recent = RecentFindings()
         self.queue = RunQueue(settings.max_concurrent_runs, on_finished=self._finished)
         self._lock = threading.Lock()
         self._submitting = threading.Lock()
         self._active: dict[str, _Active] = {}
-        # An unfinished chain member's run id -> its project and its chain run's id.
-        self._members: dict[str, tuple[str, str]] = {}
+        # An unfinished chain member's run id -> its project, its chain run's id and itself.
+        self._members: dict[str, tuple[str, str, LocalRun]] = {}
         self._indexes: dict[str, RunIndex] = {}
         self._prepared: set[str] = set()
         # The preparations under way by their project folders, each set when it ends.
@@ -411,7 +419,7 @@ class RunService:
 
     def _prepare_now(self, pid: str, folder: Path) -> None:
         try:
-            for rid in recover_interrupted(folder / RUNS_FOLDER):
+            for rid in recover_interrupted(folder / RUNS_FOLDER, self.ends.keep):
                 _log.warning("The run %s was interrupted by a service restart (E191).", rid)
                 self.events.run_changed(pid, rid, "failed")
             self._index(folder).sync()
@@ -472,6 +480,7 @@ class RunService:
             _log.warning("A check of the remote host was still ending when the service stopped.")
         if not self.queue.join(max(ends - time.monotonic(), 0.0)):
             _log.warning("Runs were still ending when the service stopped.")
+        self.ends.write_kept(max(ends - time.monotonic(), 0.0))
 
     # --- the run target's hooks ----------------------------------------------------------
 
@@ -479,7 +488,9 @@ class RunService:
         """Publishes a state change; a final state of a run the queue started waits for
         the queue to report it (``_finished``), so that its place is free first. A chain's
         member, which its chain executes in the chain's queue place, reaches the project's
-        events only."""
+        events only. An end that is not on the disk is kept first, so that it is what is shown."""
+        if state in FINAL_STATES and not run.is_written:
+            self.ends.keep(run.folder, run.manifest)
         with self._lock:
             active = self._active.get(run.run_id)
             member = self._members.get(run.run_id) if active is None else None
@@ -515,9 +526,11 @@ class RunService:
             active = self._active.pop(rid, None)
         if active is None:
             return
-        self.feed.state(rid, state)
-        self.events.run_changed(active.pid, rid, state)
-        active.hold.close()
+        try:
+            self.feed.state(rid, state)
+            self.events.run_changed(active.pid, rid, state)
+        finally:
+            active.hold.close()
 
     def _on_progress(self, run: ServiceRun, fraction: float, message: str) -> None:
         self.feed.progress(run.run_id, fraction, message)
@@ -646,20 +659,36 @@ class RunService:
                     run = self._chain(pid, folder, local, model_file, experiment_id, target)
                 else:
                     run = local.create(model_file, experiment_id, target=target)
+                self._accept(pid, folder, run, experiment_id)
             except RunRefused as refused:
                 raise _refused(refused.issues) from None
             except ExperimentChoiceError as error:
                 raise _experiment_issue(error, experiment_id) from None
-            hold = contextlib.ExitStack()
-            hold.enter_context(self.lifetime.hold())
-            with self._lock:
-                self._active[run.run_id] = _Active(pid, run, hold)
+        return run.run_id
+
+    def _accept(self, pid: str, folder: Path, run: ServiceRun, experiment_id: str | None) -> None:
+        """Records a run just made and queues it. One that cannot be is cancelled, forgotten and
+        its folder removed, so nothing of it holds the project or the service (#812)."""
+        hold = contextlib.ExitStack()
+        hold.enter_context(self.lifetime.hold())
+        with self._lock:
+            self._active[run.run_id] = _Active(pid, run, hold)
+        try:
             self._remember(run.run_id, pid, folder)
             self.feed.begin(run.run_id)
             self._index(folder).add(run.run_id, run.manifest["created"], experiment_id)
             self.events.run_changed(pid, run.run_id, "queued")
             self.queue.submit(run)
-        return run.run_id
+        except BaseException as error:
+            with contextlib.suppress(Exception):  # what failed may fail again as it is told
+                run.cancel()  # its state hook forgets it
+            with self._lock:
+                self._where.pop(run.run_id, None)
+            self.ends.forget(run.folder)
+            remove_tree(run.folder)
+            if isinstance(error, OSError):
+                raise RunRefused((refusal(run.folder.parent, error),)) from error
+            raise
 
     def _chain(
         self,
@@ -685,16 +714,17 @@ class RunService:
         def created(member: LocalRun) -> None:
             self._member_created(pid, chain_id[0], index, member)
 
-        run = ChainRun(
-            self._member_target(pid, folder, local, created),
-            model_file,
-            loaded.model,
-            project_id=pid,
-            client=local.client,
-            now=now,
-            on_state=self._on_state,
-            on_progress=self._on_progress,
-        )
+        with making(local.runs_root):
+            run = ChainRun(
+                self._member_target(pid, folder, local, created),
+                model_file,
+                loaded.model,
+                project_id=pid,
+                client=local.client,
+                now=now,
+                on_state=self._on_state,
+                on_progress=self._on_progress,
+            )
         chain_id.append(run.run_id)
         return run
 
@@ -703,7 +733,7 @@ class RunService:
         of ``chain`` (for its cancel). A record that fails cancels and forgets the member,
         which the chain, ending E190, never got (review of #525)."""
         with self._lock:
-            self._members[member.run_id] = (pid, chain)
+            self._members[member.run_id] = (pid, chain, member)
         try:
             manifest = member.manifest
             index.add(member.run_id, manifest["created"], manifest["experiment_id"])
@@ -822,11 +852,24 @@ class RunService:
         folder = self._project(pid)
         views = []
         for rid in self._index(folder).run_ids():
-            manifest = read_run_manifest(folder / RUNS_FOLDER / rid)
+            manifest = self._manifest(folder / RUNS_FOLDER / rid)
             if manifest is not None:
                 self._remember(rid, pid, folder)
                 views.append(self._view(manifest))
         return views
+
+    def _manifest(self, place: Path) -> dict[str, Any] | None:
+        """The manifest of the run in the folder ``place``: one that goes on has its own, which
+        the disk may not have taken (#812). One that ends has the file's until its end is there
+        (spec 1 "Finishing order"): a note written before it would be lost."""
+        with self._lock:
+            active, member = self._active.get(place.name), self._members.get(place.name)
+        run = active.run if active is not None else member[2] if member is not None else None
+        if run is not None and run.folder == place:
+            manifest = run.manifest
+            if manifest["state"] not in FINAL_STATES:
+                return manifest
+        return self.ends.read(place)
 
     def _remember(self, rid: str, pid: str, folder: Path) -> None:
         with self._lock:
@@ -905,7 +948,7 @@ class RunService:
         if folder is None:
             raise _not_found(f"There is no run '{rid}'.")
         place = folder / RUNS_FOLDER / rid
-        manifest = read_run_manifest(place)
+        manifest = self._manifest(place)
         if manifest is None:
             raise _not_found(f"The manifest of the run '{rid}' cannot be read.")
         return place, manifest
@@ -941,7 +984,7 @@ class RunService:
         if text:
             kept["note"] = text
         try:
-            write_manifest(folder, kept)
+            self.ends.write(folder, kept)
         except OSError as error:
             raise ServiceError(
                 400,

@@ -1,11 +1,13 @@
 """The run lock that tells E191 whether a run's process is alive (AKS-103)."""
 
+import errno
 import os
 import subprocess
 import sys
 import time
 import types
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -74,6 +76,18 @@ def test_the_lock_is_released_when_its_process_ends(tmp_path: Path) -> None:
         time.sleep(0.02)  # sleep: between two looks at the lock
 
 
+def refuse_writing(monkeypatch: pytest.MonkeyPatch, path: Path, number: int) -> None:
+    """``path`` cannot be opened for writing: ``number`` is why."""
+    real = os.open
+
+    def opened(name: Any, flags: int, *mode: Any, **where: Any) -> int:
+        if Path(name) == path and flags & os.O_RDWR:
+            raise OSError(number, os.strerror(number))
+        return real(name, flags, *mode, **where)
+
+    monkeypatch.setattr(os, "open", opened)
+
+
 class FakeMsvcrt(types.ModuleType):
     """Stands in for Windows' ``msvcrt``: records calls; refuses while ``held``."""
 
@@ -116,16 +130,91 @@ def test_the_locker_follows_the_platform(monkeypatch: pytest.MonkeyPatch) -> Non
     assert isinstance(default_locker("nt"), WindowsLocker)
 
 
+@pytest.mark.parametrize("number", [errno.EACCES, errno.EROFS, errno.EIO, errno.ESTALE])
 def test_a_lock_file_that_cannot_be_removed_is_left_and_the_lock_is_free(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int
 ) -> None:
     """Review of #900: the run is final by then, and an error would hide its end."""
     path = tmp_path / LOCK_FILE
     lock = take_lock(path)
 
     def refuse(_path: Path) -> None:
-        raise PermissionError("the file is used by another process")
+        raise OSError(number, os.strerror(number))
 
     monkeypatch.setattr(files, "remove", refuse)
     lock.release(remove=True)
     assert path.exists() and not is_held(path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock")
+def test_a_lock_whose_system_calls_fail_is_let_go_of_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Failing(PosixLocker):
+        def unlock(self, fd: int) -> None:
+            os.close(fd)  # so that the close fails too
+            raise OSError(errno.ESTALE, "Stale file handle")
+
+    path = tmp_path / LOCK_FILE
+    take_lock(path, locker=Failing()).release()
+    assert not is_held(path)
+
+
+@pytest.mark.parametrize("call", ["ftruncate", "write"])
+def test_a_lock_file_that_cannot_be_written_is_not_held_for_good(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    """Second review of #812: the descriptor leaked, its lock with it."""
+
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    path = tmp_path / LOCK_FILE
+    with monkeypatch.context() as patch:
+        patch.setattr(os, call, full)
+        with pytest.raises(OSError, match="No space left"):
+            take_lock(path)
+    assert not is_held(path)
+
+
+@pytest.mark.parametrize("number", [errno.EROFS, errno.EACCES])
+def test_a_lock_that_may_only_be_read_still_says_whether_it_is_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int
+) -> None:
+    path = tmp_path / LOCK_FILE
+    lock = take_lock(path)
+    refuse_writing(monkeypatch, path, number)
+    assert is_held(path)
+    lock.release()
+    assert not is_held(path)
+
+
+def test_a_lock_that_cannot_be_looked_at_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / LOCK_FILE
+    take_lock(path).release()
+    refuse_writing(monkeypatch, path, errno.EIO)
+    with pytest.raises(OSError):
+        is_held(path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="flock")
+def test_a_file_open_to_read_on_nfs_is_asked_for_a_shared_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NFS refuses an exclusive lock on one with EBADF."""
+    import fcntl
+
+    path = tmp_path / LOCK_FILE
+    lock, real = take_lock(path), fcntl.flock
+
+    def nfs(fd: int, how: int) -> None:
+        if how & fcntl.LOCK_EX:
+            raise OSError(errno.EBADF, "Bad file descriptor")
+        real(fd, how)
+
+    monkeypatch.setattr(fcntl, "flock", nfs)
+    assert is_held(path)
+    lock.release()
+    assert not is_held(path)

@@ -11,15 +11,11 @@ its own (``LocalRun._execute_search``), so each fault is also injected into a ca
 worker. Tests of the same faults that already exist elsewhere are named in the comments.
 """
 
-import json
 import multiprocessing.context
 import os
-import re
 import signal
 import threading
-import time
-from collections.abc import Callable, Iterator
-from functools import partial
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -32,25 +28,17 @@ from dummy_adapters import (
     SlowAdapter,
     TermIgnoringAdapter,
 )
-from test_local_target import coffee_shop, file_bytes
-from test_search import searching
+from fault_runs import STARTED, WAIT_S, created, left_loadable, log_text, wait_for
 
 from failing_threads import NO_THREAD, fail_thread_start
-from ithax.engines.adapter import EngineAdapter
 from ithax.model.issues import Issue
 from ithax.runs import groups, targets
 from ithax.runs.lock import LOCK_FILE
 from ithax.runs.manifest import read_run_manifest
 from ithax.runs.run_child import place_results
-from ithax.runs.states import FINAL_STATES
-from ithax.runs.targets import LocalRun, LocalTarget, recover_interrupted
+from ithax.runs.targets import LocalRun
 from processes import process_ended
 from signals import default_sighup
-
-#: How long a test waits for a run to reach a point or to end.
-WAIT_S = 60.0
-#: The log line a worker start writes, with its process id.
-STARTED = re.compile(r"worker started, process (\d+)")
 
 
 @pytest.fixture(autouse=True)
@@ -58,27 +46,6 @@ def sighup_by_default() -> Iterator[None]:
     """Processes the test starts end on SIGHUP, even under ``nohup`` (review of PR #335)."""
     with default_sighup():
         yield
-
-
-def created(
-    tmp_path: Path, adapter: EngineAdapter, *, search: bool = False, **options: Any
-) -> LocalRun:
-    local = LocalTarget(tmp_path / "runs", adapters={adapter.name: adapter}, **options)
-    if search:
-        document = searching("bowl", value=1, high=2)
-        return local.create(json.dumps(document).encode("utf-8"), "base")
-    return local.create(file_bytes(coffee_shop()), "base")
-
-
-def log_text(run: LocalRun) -> str:
-    return (run.folder / "log.txt").read_text(encoding="utf-8")
-
-
-def wait_for(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + WAIT_S
-    while not condition():
-        assert time.monotonic() < deadline, "timed out"
-        time.sleep(0.02)
 
 
 def started(run: LocalRun, after: str = "") -> int | None:
@@ -106,18 +73,6 @@ def ended(run: LocalRun, thread: threading.Thread) -> dict[str, Any]:
     thread.join(timeout=WAIT_S)
     assert not thread.is_alive()
     return left_loadable(run)
-
-
-def left_loadable(run: LocalRun) -> dict[str, Any]:
-    """The run is final, its folder loads, and nothing it started is still running."""
-    manifest = read_run_manifest(run.folder)
-    assert manifest is not None
-    assert manifest["state"] in FINAL_STATES and manifest["ended"] is not None
-    assert not (run.folder / LOCK_FILE).exists()
-    assert recover_interrupted(run.folder.parent) == []
-    for pid in STARTED.findall(log_text(run)):
-        wait_for(partial(process_ended, int(pid)))
-    return manifest
 
 
 def e190(run: LocalRun, manifest: dict[str, Any], details: str) -> None:

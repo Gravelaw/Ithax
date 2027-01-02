@@ -16,6 +16,7 @@ in its workdir too, and ``PidAdapter`` a file for each of ``translate`` and ``co
 
 from __future__ import annotations
 
+import errno
 import gc
 import json
 import math
@@ -367,6 +368,18 @@ class CutBodyAdapter(CutMessageAdapter):
     cut = struct.pack("!i", 1000) + b"{"
 
 
+class DiskFullAdapter(DummyAdapter):
+    """The disk fills while ``run`` writes, which the engine reports in words of its own."""
+
+    def work(
+        self, workdir: Path, on_progress: Callable[[Progress], None], cancel: CancelToken
+    ) -> None:
+        try:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        except OSError as full:
+            raise RuntimeError("the output was not written") from full
+
+
 class TranslateFailingAdapter(DummyAdapter):
     """``translate`` raises."""
 
@@ -632,6 +645,13 @@ class SearchFailingAdapter(SearchAdapter):
         if workdir.name == "search-002":
             raise RuntimeError("candidate detail 2024")
         super().run(workdir, on_progress, cancel, workers)
+
+
+class SearchDiskFullAdapter(SearchAdapter):
+    """The disk is full when a search's first evaluation is collected."""
+
+    def collect(self, workdir: Path) -> Results:
+        raise OSError(errno.ENOSPC, "No space left on device")
 
 
 class SearchIssueAdapter(SearchAdapter):

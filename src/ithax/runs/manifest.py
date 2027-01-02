@@ -21,7 +21,8 @@ progress: 0 when queued, then each progress fraction, 1 at ``done``. ``data_file
 
 The file is written with ``ithax.files.atomic_write``, so a reader sees the old manifest
 or the new one, never part of one. ``ManifestWriter`` writes on every update (a state
-change) and at most once a second on progress.
+change) and at most once a second on progress. Once a run is made, a write that the folder does
+not take (a full disk) never raises: the writer keeps what it holds for the next one (#812).
 
 ``read_run_manifest`` reads a manifest that may have been changed outside the product: it
 gives ``None`` for a folder that is not a run (no manifest, one that is not JSON, or one
@@ -31,6 +32,7 @@ no such folder can stop the service (AKS-112).
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -65,6 +67,8 @@ __all__ = [
     "utc_text",
     "write_manifest",
 ]
+
+_log = logging.getLogger(__name__)
 
 MANIFEST_FILE = "manifest.json"
 #: The most a manifest may hold to be read (proposed; one holds about 2 KiB): the service reads
@@ -246,7 +250,8 @@ def _text_or_null(value: object) -> bool:
 
 class ManifestWriter:
     """Keeps a run's manifest and writes it: on every ``update`` at once, and on
-    ``progress`` at most once every ``interval`` seconds of ``clock``."""
+    ``progress`` at most once every ``interval`` seconds of ``clock``. Making one raises
+    ``OSError`` when the folder takes no file; a later write that fails sets ``is_written``."""
 
     def __init__(
         self,
@@ -261,6 +266,8 @@ class ManifestWriter:
         self._clock = clock
         self._interval = interval
         self._last_progress: float | None = None
+        #: Whether the file holds ``data``, but for a progress too soon to be written.
+        self.is_written = True
         write_manifest(folder, self._data)
 
     @property
@@ -275,15 +282,25 @@ class ManifestWriter:
             if key not in MANIFEST_KEYS and key not in _OPTIONAL_KEYS:
                 raise KeyError(f"manifest.json has no field {key!r}")
         self._data.update(fields)
-        write_manifest(self._folder, self._data)
+        self._write()
 
     def progress(self, fraction: float) -> bool:
-        """Sets ``fraction``; writes the manifest, and returns ``True``, when no progress
-        was written in the last ``interval`` seconds."""
+        """Sets ``fraction``; writes the manifest when that was not tried for a progress in the
+        last ``interval`` seconds. Whether it was written."""
         self._data["fraction"] = fraction
         now = self._clock()
         if self._last_progress is not None and now - self._last_progress < self._interval:
             return False
         self._last_progress = now
-        write_manifest(self._folder, self._data)
-        return True
+        return self._write()
+
+    def _write(self) -> bool:
+        try:
+            write_manifest(self._folder, self._data)
+        except OSError:
+            if self.is_written:  # once, however many follow
+                _log.warning("The record of the run in %s cannot be written.", self._folder)
+            self.is_written = False
+        else:
+            self.is_written = True
+        return self.is_written

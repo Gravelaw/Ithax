@@ -187,6 +187,10 @@ class Wrapped:
     def state(self) -> JobState:
         return self.run.state
 
+    @property
+    def error(self) -> object:
+        return self.run.error
+
     def execute(self) -> JobState:
         return self._execute(self.run)
 
@@ -241,7 +245,7 @@ def test_an_error_of_the_chain_s_own_ends_it_failed(tmp_path: Path) -> None:
     assert run.execute() == "failed"
     assert read_manifest(run.folder)["state"] == "failed"
     error = run.manifest["error"]
-    assert (error["code"], error["path"]) == ("E190", "")
+    assert (error["code"], error["path"]) == ("E560", "")
     assert "No space left on device" in (run.folder / "log.txt").read_text(encoding="utf-8")
 
 
@@ -445,6 +449,7 @@ def test_a_recorded_issue_is_taken() -> None:
 def test_a_reused_run_is_done_and_cannot_run_or_be_cancelled(tmp_path: Path) -> None:
     reused = chain_module._Finished("r", tmp_path)
     assert (reused.state, reused.execute(), reused.cancel()) == ("done", "done", False)
+    assert reused.error is None
 
 
 def test_a_member_whose_record_cannot_be_written_is_cancelled(
@@ -466,7 +471,7 @@ def test_a_member_whose_record_cannot_be_written_is_cancelled(
 
     monkeypatch.setattr(run, "_record", full)
     assert run.execute() == "failed"
-    assert run.manifest["error"]["code"] == "E190"
+    assert run.manifest["error"]["code"] == "E560"
     [member] = made
     assert member.state == "cancelled"
     assert read_manifest(member.folder)["state"] == "cancelled"
@@ -582,7 +587,7 @@ def test_a_chain_that_cannot_record_its_end_still_lets_go_of_its_lock(
     assert not (run.folder / LOCK_FILE).exists()
 
 
-def test_a_chain_that_cannot_be_written_lets_go_of_its_lock(
+def test_a_chain_that_cannot_be_written_leaves_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def full(*args: Any, **options: Any) -> None:
@@ -591,8 +596,7 @@ def test_a_chain_that_cannot_be_written_lets_go_of_its_lock(
     monkeypatch.setattr(chain_module, "ManifestWriter", full)
     with pytest.raises(OSError):
         chain_run(tmp_path, chain_file())
-    [folder] = [path for path in tmp_path.iterdir() if path.is_dir()]
-    assert not (folder / LOCK_FILE).exists()
+    assert list(tmp_path.iterdir()) == []
 
 
 # --- the service stopping ----------------------------------------------------------------

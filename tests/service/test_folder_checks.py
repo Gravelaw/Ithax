@@ -264,10 +264,10 @@ def test_a_preparation_that_takes_long_is_waited_for(
     begun = threading.Event()
     real = targets_module.recover_interrupted
 
-    def slow(runs_root: Path) -> list[str]:
+    def slow(runs_root: Path, *keep: Any) -> list[str]:
         begun.set()
         time.sleep(4 * LIMIT_S)  # sleep: many runs to read
-        return real(runs_root)
+        return real(runs_root, *keep)
 
     monkeypatch.setattr(run_service, "recover_interrupted", slow)
     with client_of(config) as client:
