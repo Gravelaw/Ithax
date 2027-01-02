@@ -26,8 +26,8 @@ redirects, or a one-time code.
   through WSL has none, but acts as the Windows user, who may enter the distribution as root. WSL is known
   by the name of its kernel, or by the interface `loopback0`.
 - **A refused page has a way in that needs no code:** the launcher's `--print-url` prints the address with
-  the token, which the user opens by hand in a browser that runs, so it is on no command line. The page
-  and the launcher's output say so.
+  the token, which the user pastes into the address bar of a browser, so it is on no command line; a
+  link clicked in the terminal would be. The page and the launcher's output say so.
 - **A refused request leaves the code usable**, so another user cannot keep the page from opening,
   and it is logged, once a minute at most, since another user could send any number.
 - **Elsewhere the code alone counts.** Windows does not let a user read the command line of

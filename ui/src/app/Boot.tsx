@@ -21,7 +21,7 @@ export const NO_TOKEN =
 /** The page's one-time code was not taken: late, taken before, or sent by what the service takes
  * for another user. An address with the token, opened by hand, needs no code. */
 export const CODE_REFUSED =
-  "Ithax did not let this page in: it was opened too late, or its address was used before, perhaps by another user of this computer. Open Ithax again. If that does not help, run it in a terminal with --print-url added (ithax-launcher --print-url) and open the address that it prints.";
+  "Ithax did not let this page in: it was opened too late, or its address was used before, perhaps by another user of this computer. Open Ithax again. If that does not help, run ithax-launcher --print-url in a terminal (ithax --print-url if you installed the Python package), copy the address that it prints and paste it into the address bar of your browser.";
 
 export function Boot({ client, root }: { client: ApiClient; root: HTMLElement }) {
   const [loaded, setLoaded] = useState<ApiResult<SettingsBody> | null>(null);

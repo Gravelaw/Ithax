@@ -259,8 +259,8 @@ def main(
     elif _opens(info, opener):
         print(
             f"Opened the interface at http://127.0.0.1:{info.port}/v1/ui/\n"
-            "If its page cannot connect, run this again with --print-url, and open the address "
-            "that it prints.",
+            "If its page cannot connect, run this again with --print-url, copy the address that "
+            "it prints and paste it into the address bar of your browser.",
             file=out,
         )
     else:

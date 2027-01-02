@@ -382,6 +382,8 @@ describe("boot", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(CODE_REFUSED);
     // A way in that needs no other code.
     expect(CODE_REFUSED).toContain("ithax-launcher --print-url");
+    expect(CODE_REFUSED).toContain("ithax --print-url");
+    expect(CODE_REFUSED).toContain("paste it into the address bar");
   });
 });
 
