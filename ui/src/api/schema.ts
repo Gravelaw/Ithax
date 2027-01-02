@@ -142,6 +142,18 @@ export interface RemoteCheck {
 }
 
 /**
+ * The body of `POST /v1/system/stop`: whether the service stops now, and what it is busy with
+ * when it does not.
+ */
+export interface Stop {
+  stopping: boolean;
+  unfinished_runs: number;
+  window_open: boolean;
+  window_recent: boolean;
+  requests: number;
+}
+
+/**
  * The body of `GET /v1/system`.
  */
 export interface SystemInfo {
@@ -151,6 +163,8 @@ export interface SystemInfo {
   tier: "low" | "mid" | "high";
   workers: number;
   remote_host: string | null;
+  version: string;
+  commit: string | null;
 }
 
 /** Each typed route's response body, by method and path. */
@@ -162,4 +176,5 @@ export interface Responses {
   "GET /v1/projects": ProjectEntry[];
   "POST /v1/settings/remote/check": RemoteCheck;
   "GET /v1/system": SystemInfo;
+  "POST /v1/system/stop": Stop;
 }

@@ -8,6 +8,7 @@ strict JSON reader, repeats a request only when its connection was refused or it
 answered 401, and reports a service it cannot reach as E193.
 """
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -19,6 +20,7 @@ from pathlib import Path
 import pytest
 from mcp_support import DROP, TRUNCATED, StubService, in_process_service, stop_service
 
+from ithax.build import this_build
 from ithax.mcp.client import (
     CLIENT,
     SERVICE_UNAVAILABLE,
@@ -183,7 +185,10 @@ def test_a_request_that_times_out_is_e193_and_not_repeated(
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    write_service_file(folders[0], ServiceInfo(port, "t" * 43, 0, "2026-11-08T00:00:00Z"))
+    build = this_build()
+    started = "2026-11-08T00:00:00Z"
+    info = ServiceInfo(port, "t" * 43, 0, started, build.version, build.commit)
+    write_service_file(folders[0], info)
     client = ServiceClient(*folders, request_timeout_s=0.5, command=["unused"])
     try:
         with pytest.raises(ServiceUnavailable) as caught:
@@ -337,6 +342,70 @@ def test_a_running_service_is_used_and_none_is_started(folders: tuple[Path, Path
         client = ServiceClient(*folders, command=[sys.executable, "-c", "raise SystemExit(3)"])
         assert client.request("GET", "/v1/projects") == Answer(200, [])
         assert client.started is None
+
+
+@pytest.fixture
+def other_build(folders: tuple[Path, Path]) -> Iterator[ServiceInfo]:
+    """A running service of another build of the same version."""
+    with in_process_service(*folders) as info:
+        other = dataclasses.replace(info, commit="f" * 40)
+        write_service_file(folders[0], other)
+        yield other
+
+
+def test_a_busy_service_of_another_build_is_named_with_e193(
+    folders: tuple[Path, Path], other_build: ServiceInfo
+) -> None:
+    """#815: the in-process service does not stop when asked, as a busy one does not."""
+    client = ServiceClient(*folders)
+    with pytest.raises(ServiceUnavailable) as refused:
+        client.request("GET", "/v1/projects")
+    assert f"{other_build.build} is still running" in refused.value.message
+    assert client.started is None
+
+
+def test_an_idle_service_of_another_build_makes_way_once(
+    folders: tuple[Path, Path], other_build: ServiceInfo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#815: what takes the place of the service a client used is the app's, and is kept."""
+    asked: list[ServiceInfo] = []
+
+    def gone(folder: Path, info: ServiceInfo, by: str, _tries: int) -> None:
+        asked.append(info)
+        assert by == "mcp"
+        # This build's service, which is the first one after the stop.
+        write_service_file(folder, dataclasses.replace(info, commit=this_build().commit))
+
+    monkeypatch.setattr("ithax.mcp.client.replace_other_build", gone)
+    client = ServiceClient(*folders, command=[sys.executable, "-c", "raise SystemExit(0)"])
+    assert client.request("GET", "/v1/projects") == Answer(200, [])
+    assert asked == [other_build] and client.started is None
+    write_service_file(folders[0], other_build)
+    client._info = None
+    assert client.request("GET", "/v1/projects") == Answer(200, [])
+    assert asked == [other_build]
+
+
+def test_another_build_that_answers_after_a_start_is_compared_too(
+    folders: tuple[Path, Path], other_build: ServiceInfo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #815: two builds started at once shared one service in silence."""
+    answers = iter([None, other_build, other_build, other_build])
+    asked: list[int] = []
+
+    def gone(_folder: Path, _info: ServiceInfo, _by: str, tries: int) -> str | None:
+        asked.append(tries)
+        return "named" if tries == 2 else None
+
+    monkeypatch.setattr("ithax.mcp.client.replace_other_build", gone)
+    monkeypatch.setattr(ServiceClient, "_answering", lambda _self: next(answers))
+    client = ServiceClient(*folders, command=[sys.executable, "-c", "raise SystemExit(0)"])
+    with pytest.raises(ServiceUnavailable) as refused:
+        client.request("GET", "/v1/projects")
+    assert (refused.value.message, asked) == ("named", [0, 1, 2])
+    assert "open this one" in refused.value.hint
+    assert client.started is not None
+    client.started.wait(30)
 
 
 def test_two_clients_starting_at_once_give_one_service(folders: tuple[Path, Path]) -> None:

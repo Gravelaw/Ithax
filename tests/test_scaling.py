@@ -572,7 +572,6 @@ REFUSED = {
     ("model text", "sources with a piece out of range"),
     ("model text", "stores with a level out of range"),
     ("settings body", "unknown keys"),
-    ("service.json", "unknown keys"),
     ("template.json", "unknown keys"),
 }
 #: The cases known to fail, with what each waits for; strict, so that its fix takes it out.

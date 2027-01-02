@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
+from ithax.build import Build
 from ithax.files import temporary_path
 from ithax.service.app import create_app
 from ithax.service.config import ServiceConfig
@@ -51,13 +52,15 @@ def test_an_old_file_with_a_wider_mode_is_replaced_by_one_with_0600(tmp_path: Pa
     assert stat.S_IMODE(old_file.stat().st_mode) == 0o600
 
 
-def test_the_file_holds_the_four_fields(tmp_path: Path) -> None:
+def test_the_file_holds_the_six_fields(tmp_path: Path) -> None:
     write_service_file(tmp_path, INFO)
     assert json.loads((tmp_path / SERVICE_FILE).read_text(encoding="utf-8")) == {
         "port": 41234,
         "token": "abc",
         "pid": 1234,
         "started": "2026-11-07T10:00:00.000Z",
+        "version": None,
+        "commit": None,
     }
     assert read_service_file(tmp_path) == INFO
     assert [path.name for path in tmp_path.iterdir()] == [SERVICE_FILE]
@@ -79,12 +82,28 @@ def test_a_leftover_temporary_file_is_replaced(tmp_path: Path) -> None:
         '{"port": "1", "token": "t", "pid": 2, "started": "s"}',
         '{"port": true, "token": "t", "pid": 2, "started": "s"}',
         '{"port": 1, "token": 5, "pid": 2, "started": "s"}',
-        '{"port": 1, "token": "t", "pid": 2, "started": "s", "extra": 1}',
     ],
 )
 def test_a_file_that_does_not_hold_the_fields_is_none(tmp_path: Path, text: str) -> None:
     (tmp_path / SERVICE_FILE).write_text(text, encoding="utf-8")
     assert read_service_file(tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    ("more", "build"),
+    [
+        ("", Build(None, None)),
+        (', "version": "1", "commit": "c", "extra": 1', Build("1", "c")),
+        (', "version": 1, "commit": null', Build(None, None)),
+    ],
+)
+def test_a_file_of_another_build_is_read(tmp_path: Path, more: str, build: Build) -> None:
+    """#815: one from before builds were named, and one with a field that a later one adds."""
+    text = f'{{"port": 1, "token": "t", "pid": 2, "started": "s"{more}}}'
+    (tmp_path / SERVICE_FILE).write_text(text, encoding="utf-8")
+    found = read_service_file(tmp_path)
+    assert found == ServiceInfo(1, "t", 2, "s", build.version, build.commit)
+    assert found is not None and found.build == build
 
 
 def test_a_missing_file_is_none(tmp_path: Path) -> None:

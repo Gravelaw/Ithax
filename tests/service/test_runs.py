@@ -15,6 +15,7 @@ import faulthandler
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -119,6 +120,126 @@ def project(client: TestClient, model: Json | None = None, domain: str = "proces
         put = client.put(f"/v1/projects/{pid}/model", content=json.dumps(model))
         assert put.status_code == 200, put.text
     return pid
+
+
+@pytest.fixture
+def stoppable(run_config: ServiceConfig) -> Iterator[tuple[TestClient, list[bool], list[float]]]:
+    """A service that can be stopped, how often it was, and its lifetime's clock."""
+    stopped: list[bool] = []
+    now = [0.0]
+    config = dataclasses.replace(
+        run_config, on_idle=lambda: stopped.append(True), clock=lambda: now[0]
+    )
+    with TestClient(create_app(config), base_url=BASE_URL, headers=AUTH) as client:
+        yield client, stopped, now
+
+
+def asked_to_stop(client: TestClient, by: str = "script") -> dict[str, object]:
+    """What the service is busy with when it is asked to stop; ``stopping`` when with nothing."""
+    answer = client.post("/v1/system/stop", headers={"X-Client": by})
+    assert answer.status_code == 200
+    return {key: value for key, value in answer.json().items() if value}
+
+
+def test_only_an_idle_service_is_stopped_for_another_build(
+    stoppable: tuple[TestClient, list[bool], list[float]],
+) -> None:
+    """#815: a run or a window's stream keeps the service; else its stop is called."""
+    client, stopped, _ = stoppable
+    pid = project(client, shop())
+    rid = start(client, pid)
+    waiting(client, rid)
+    assert asked_to_stop(client) == {"unfinished_runs": 1}
+    client.post(f"/v1/runs/{rid}/cancel")
+    wait_state(client, rid, "cancelled")
+    wait_until(lambda: state_of(client).lifetime.holds == 0)
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_json({"token": TOKEN})
+        socket.receive_json()
+        assert asked_to_stop(client) == {"window_open": True}
+    wait_until(lambda: state_of(client).lifetime.holds == 0)
+    assert stopped == []
+    assert asked_to_stop(client) == {"stopping": True}
+    assert stopped == [True]
+
+
+def test_a_run_that_is_being_started_keeps_the_service_and_none_starts_after_the_stop(
+    stoppable: tuple[TestClient, list[bool], list[float]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #815: a run was accepted between the look and the stop, and ended E191."""
+    client, stopped, _ = stoppable
+    pid = project(client, shop())
+    runs = state_of(client).runs
+    submit, entered, go_on = runs.submit, threading.Event(), threading.Event()
+
+    def slow(*args: Any) -> str:
+        entered.set()
+        assert go_on.wait(TIMEOUT_S)
+        return submit(*args)
+
+    monkeypatch.setattr(runs, "submit", slow)
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        starting = pool.submit(start, client, pid)
+        try:
+            assert entered.wait(TIMEOUT_S)
+            assert asked_to_stop(client) == {"requests": 1}
+        finally:
+            go_on.set()
+        rid = starting.result(TIMEOUT_S)
+    wait_until(lambda: state_of(client).lifetime.holds == 1)
+    assert asked_to_stop(client) == {"unfinished_runs": 1}
+    client.post(f"/v1/runs/{rid}/cancel")
+    wait_until(lambda: state_of(client).lifetime.holds == 0)
+
+    assert asked_to_stop(client) == {"stopping": True}
+    late = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
+    assert late.status_code == 503
+    assert_error(late.json(), "E187")
+    with (
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events"),
+    ):
+        pass  # pragma: no cover - refused before it opens
+    assert asked_to_stop(client) == {"stopping": True}
+    assert runs.unfinished(pid) == []
+    assert stopped == [True, True]
+
+
+def test_an_assistant_does_not_stop_a_service_whose_window_was_used_lately(
+    stoppable: tuple[TestClient, list[bool], list[float]],
+) -> None:
+    """Review of #815: a window on Home or Settings holds no stream. The person who starts
+    another build is not kept from it."""
+    client, stopped, now = stoppable
+    assert client.get("/v1/projects", headers={"X-Client": "ui"}).status_code == 200
+    limit = state_of(client).lifetime.timeout_s
+    now[0] += limit - 1
+    client.get("/v1/projects", headers={"X-Client": "mcp"})
+    assert asked_to_stop(client, by="mcp") == {"window_recent": True}
+    assert stopped == []
+    now[0] += 1
+    assert asked_to_stop(client, by="mcp") == {"stopping": True}
+
+
+def test_the_person_s_own_start_stops_a_service_whose_window_was_used_lately(
+    stoppable: tuple[TestClient, list[bool], list[float]],
+) -> None:
+    client, stopped, _ = stoppable
+    client.get("/v1/projects", headers={"X-Client": "ui"})
+    assert asked_to_stop(client) == {"stopping": True}
+    assert stopped == [True]
+
+
+def test_a_page_that_is_refused_the_token_is_no_window(
+    stoppable: tuple[TestClient, list[bool], list[float]],
+) -> None:
+    client, _, _ = stoppable
+    client.post("/v1/page-codes/take", json={"code": "x"}, headers={"X-Client": "ui"})
+    assert asked_to_stop(client, by="mcp") == {"stopping": True}
+
+
+def test_a_service_that_nothing_stops_says_so(client: TestClient) -> None:
+    assert client.post("/v1/system/stop").json()["stopping"] is False
 
 
 def folder_of(client: TestClient, pid: str) -> Path:

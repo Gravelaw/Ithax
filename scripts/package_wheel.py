@@ -27,12 +27,14 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist" / "wheel"
-#: One file of each part, without which the installed app shows no interface or no template.
+#: One file of each part, without which the installed app shows no interface or no template, and
+#: the commit it was built from (#815).
 NEEDED = (
     "ithax/_share/ui/index.html",
     "ithax/_share/ui/THIRD-PARTY-NOTICES.txt",
     "ithax/_share/templates/coffee_shop/model.json",
     "ithax/_share/licences.json",
+    "ithax/_commit.txt",
 )
 
 
@@ -76,7 +78,11 @@ def main() -> int:
         _run(["npm", "run", "build"], ROOT / "ui")
     for old in OUT.glob("ithax-*"):
         old.unlink()
-    _run(["uv", "build", "--wheel", "--out-dir", str(OUT)], ROOT, {"ITHAX_WHEEL_SHARE": "1"})
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True
+    )
+    parts = {"ITHAX_WHEEL_SHARE": "1", "ITHAX_COMMIT": head.stdout.strip()}
+    _run(["uv", "build", "--wheel", "--out-dir", str(OUT)], ROOT, parts)
     (wheel,) = OUT.glob("ithax-*.whl")
     with zipfile.ZipFile(wheel) as built:
         missing = set(NEEDED) - set(built.namelist())

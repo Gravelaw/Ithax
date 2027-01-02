@@ -40,6 +40,7 @@ import uvicorn
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 
+from ithax.build import this_build
 from ithax.mcp.client import ServiceClient
 from ithax.mcp.server import build_server
 from ithax.runs.statistics import t_quantile
@@ -117,7 +118,9 @@ def in_process_service(config_dir: Path, data_dir: Path) -> Iterator[ServiceInfo
     )
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    info = ServiceInfo(port=port, token=config.token, pid=0, started="2026-11-08T00:00:00Z")
+    build = this_build()
+    started = "2026-11-08T00:00:00Z"
+    info = ServiceInfo(port, config.token, 0, started, build.version, build.commit)
     try:
         wait_until(lambda: server.started)
         write_service_file(config.config_dir, info)
@@ -214,6 +217,8 @@ class StubService:
             token=self.token,
             pid=0,
             started="2026-11-08T00:00:00Z",
+            version=this_build().version,
+            commit=this_build().commit,
         )
         write_service_file(self.config_dir, info)
         return info

@@ -137,6 +137,7 @@ def clean_install(archive: Path, offline: bool, tmp_path: Path) -> tuple[float, 
 
 
 def assert_first_result(result: dict[str, Any]) -> None:
+    assert len(result["commit"] or "") == 40  # the package says which build it is (#815)
     assert result["interface_title"] == "Ithax"
     assert result["templates"] == TEMPLATES
     assert result["engines"] == ENGINE_NAMES

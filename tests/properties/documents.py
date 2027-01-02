@@ -89,7 +89,13 @@ from ithax.service.recent_findings import RecentFindings
 from ithax.service.run_service import RunService, _is_chain
 from ithax.service.run_table import LAYOUT, TABLE_LIMITS, UnreadableTable, read_run_table
 from ithax.service.settings_store import INTERFACE_DEFAULTS, SettingsStore
-from ithax.service_protocol import SERVICE_FILE, ServiceInfo, page_code, read_service_file
+from ithax.service_protocol import (
+    SERVICE_FILE,
+    ServiceInfo,
+    page_code,
+    read_service_file,
+    replace_other_build,
+)
 from ithax.templates.package import key_measure, load_package
 from properties import hostile_files
 from properties.hostile_files import Packing
@@ -881,7 +887,7 @@ def _services_answer(raw: bytes) -> bool:
         request_timeout_s=1.0,
         _opener=SimpleNamespace(open=lambda request, timeout: _Response(raw)),
     )
-    info = ServiceInfo(port=8765, token=TOKEN, pid=1, started="")
+    info = ServiceInfo(8765, TOKEN, 1, "", "0.2.0", "0" * 40)
     try:
         ServiceClient._send(cast(Any, client), info, "GET", "/v1/system", None)
     except ServiceUnavailable as unavailable:
@@ -895,11 +901,17 @@ class _Response(io.BytesIO):
 
 
 def _services_word(raw: bytes) -> bool:
-    """The body of the service's answer to the launcher: a page's code."""
-    info = ServiceInfo(port=8765, token=TOKEN, pid=1, started="")
+    """The body of the service's answer to the launcher: a page's code, or whether it stops."""
+    info = ServiceInfo(8765, TOKEN, 1, "", "0.2.0", "0" * 40)
     answer = b"HTTP/1.1 200 OK\r\n\r\n" + raw
-    with mock.patch("ithax.service_protocol._exchange", lambda *_asked: answer):
-        return page_code(info) is not None
+    with (
+        tempfile.TemporaryDirectory() as folder,  # no ``service.json``: the service has gone
+        mock.patch("ithax.service_protocol._exchange", lambda *_asked: answer),
+        mock.patch("ithax.service_protocol.REQUESTS_WAIT_S", 0.0),
+    ):
+        code, why = page_code(info), replace_other_build(Path(folder), info)
+    assert why is None or info.token not in why
+    return code is not None
 
 
 HOST_CORES = 4
@@ -1142,7 +1154,12 @@ KINDS: dict[str, DocumentKind] = {
     ),
     "service.json": DocumentKind(
         _in_folder(_service_file),
-        _always({"port": 8765, "token": TOKEN, "pid": 1, "started": "2026-12-23"}),
+        _always(
+            {
+                **{"port": 8765, "token": TOKEN, "pid": 1, "started": "2026-12-23"},
+                **{"version": "0.2.0", "commit": "0" * 40},
+            }
+        ),
         ("ithax.service_protocol:read_service_file",),
     ),
     "project.json": DocumentKind(
@@ -1248,7 +1265,14 @@ KINDS: dict[str, DocumentKind] = {
         _services_answer, _always({"version": "0"}), ("ithax.mcp.client:ServiceClient._send",)
     ),
     "service's answer to the launcher": DocumentKind(
-        _services_word, _always({"code": "c"}), ("ithax.service_protocol:_ask",)
+        _services_word,
+        _always(
+            {
+                **{"code": "c", "stopping": True, "unfinished_runs": 0, "requests": 0},
+                **{"window_open": False, "window_recent": False},
+            }
+        ),
+        ("ithax.service_protocol:_ask",),
     ),
     "run's child's report": DocumentKind(_report, _reports, ("ithax.runs.reports:decode",)),
     "remote host's check": DocumentKind(

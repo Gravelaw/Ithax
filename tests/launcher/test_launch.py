@@ -20,6 +20,7 @@ import httpx2
 import pytest
 
 import ithax.launcher.launch as launcher
+from ithax.build import this_build
 from ithax.file_lock import RunLock, is_held, take_lock
 from ithax.launcher.launch import (
     LOG_FILE,
@@ -385,6 +386,35 @@ def test_the_launcher_rotates_the_log_before_it_starts_a_service(
     launcher.DETACHED[-1].wait(30)  # its line is in the log once it has ended
     assert (config_dir / PREVIOUS_LOG_FILE).read_bytes().startswith(b"old\n")
     assert (config_dir / LOG_FILE).read_text(encoding="utf-8").strip() == "new"
+
+
+@pytest.mark.parametrize("comes_back", [1, 5])
+def test_another_build_that_was_first_after_the_wait_is_replaced_or_named(
+    folders: list[str], monkeypatch: pytest.MonkeyPatch, comes_back: int
+) -> None:
+    """Review of #815: two builds started at once shared one service in silence."""
+    other = ServiceInfo(41234, "other-token", 77, "now", "0.1.0", "f" * 40)
+    build = this_build()
+    own = ServiceInfo(41235, "own-token", 78, "now", build.version, build.commit)
+    starts = iter([*[other] * comes_back, own])
+    asked: list[int] = []
+    monkeypatch.setattr(launcher, "running_service", lambda _folder: None)
+    monkeypatch.setattr(launcher, "start_service", lambda *_args: None)
+    monkeypatch.setattr(launcher, "wait_until_ready", lambda *_args: next(starts))
+
+    def gone(_folder: Path, info: ServiceInfo, *, tries: int) -> str | None:
+        assert info == other
+        asked.append(tries)
+        return "named" if tries == 2 else None
+
+    monkeypatch.setattr(launcher, "replace_other_build", gone)
+    run = Run([*folders, "--print-url"])
+    if comes_back == 1:
+        assert (run.status, asked) == (0, [0])
+        assert run.out.getvalue().strip() == interface_url(own)
+    else:
+        assert (run.status, asked, run.out.getvalue()) == (1, [0, 1, 2], "")
+        assert run.err.getvalue() == "named\n"
 
 
 @pytest.mark.parametrize("code", ["exit(0)", "import time; time.sleep(60)"], ids=["exits", "hangs"])

@@ -17,7 +17,9 @@ WebSocket upgrade it checks, in this order:
    400 with E184 (review of PR #34: no route may see another value).
 
 It also keeps the lifetime's account: an HTTP request and an open WebSocket each hold the
-service. No CORS headers are ever added.
+service, but for the request that asks whether anything does (``STOP``). Once the service
+stops for another build of Ithax, a request is 503 with E187 and an upgrade is refused (#815).
+No CORS headers are ever added.
 
 WebSockets cannot carry headers from a webview, so a WebSocket route calls
 ``authenticate_websocket`` first: it accepts the connection and waits for the first text
@@ -40,8 +42,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ithax.model.issues import Issue
-from ithax.service.errors import REFUSED, TOKEN, error_response, malformed
-from ithax.service.lifetime import Lifetime
+from ithax.service.errors import INTERNAL, REFUSED, TOKEN, error_response, malformed
+from ithax.service.lifetime import Ended, Lifetime
 from ithax.strict_json import read_json
 
 __all__ = [
@@ -72,6 +74,9 @@ _LOCAL_HOSTS = ("127.0.0.1", "localhost")
 INTERFACE_PREFIX = "/v1/ui/"
 #: Where a page gives its one-time code back for the token (``ithax.service.pages``).
 TAKE_CODE = ("POST", "/v1/page-codes/take")
+
+#: How another build asks an idle service to stop (``ithax.service.system``).
+STOP = ("POST", "/v1/system/stop")
 
 
 def _needs_no_token(method: str, path: str) -> bool:
@@ -162,10 +167,10 @@ class Hardening:
             ):
                 await self._refuse(scope, receive, send, "")
                 return
-            with self.lifetime.hold():
-                await self.app(scope, receive, send)
+            await self._held(scope, receive, send, "socket")
             return
-        if not _needs_no_token(scope["method"], scope["path"]) and not token_matches(
+        asked = (scope["method"], scope["path"])
+        if not _needs_no_token(*asked) and not token_matches(
             bearer_token(headers.get("authorization")), self.token
         ):
             response = error_response(
@@ -183,8 +188,30 @@ class Hardening:
                 scope, receive, send
             )
             return
-        with self.lifetime.hold():
+        if asked == STOP:
             await self.app(scope, receive, send)
+            return
+        # Any user's page may ask for the token of a code: that is no window yet.
+        await self._held(scope, receive, send, "request", client == "ui" and asked != TAKE_CODE)
+
+    async def _held(
+        self,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
+        kind: Literal["socket", "request"],
+        window: bool = False,
+    ) -> None:
+        """The application's answer, while the lifetime is held for it."""
+        try:
+            with self.lifetime.hold(kind, window=window):
+                await self.app(scope, receive, send)
+        except Ended:
+            if kind == "socket":
+                await self._refuse(scope, receive, send, "")
+                return
+            message = "The engine service is stopping: another version of Ithax takes its place."
+            await error_response(503, INTERNAL, message)(scope, receive, send)
 
     @staticmethod
     async def _refuse(scope: Scope, receive: Receive, send: Send, message: str) -> None:
