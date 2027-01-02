@@ -60,6 +60,7 @@ from ithax.model.catalogue import (
     SettingKind,
     SettingSpec,
     component_metrics,
+    measure_kind,
 )
 from ithax.model.issues import Issue
 from ithax.model.streams import generator_for
@@ -329,7 +330,9 @@ def _rows(scenario: Mapping[str, Any], blocks: Sequence[Block], context: Context
     for component, block in zip(scenario["components"], blocks, strict=True):
         measures = block.metrics()
         for measure in component_metrics(PROCESS_TYPES[component["type"]], component["settings"]):
-            unit = UNITS[MEASURE_KINDS[measure]]
+            kind = measure_kind(measure)
+            assert kind is not None  # the catalogue names no other (its test)
+            unit = UNITS[kind]
             rows.append((f"{block.id}.{measure}", measures[measure], unit))
     wip = context.wip
     inside = {"wip.mean": wip.mean(), "wip.start": wip.start(), "wip.end": wip.value}

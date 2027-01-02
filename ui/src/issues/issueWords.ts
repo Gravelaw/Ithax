@@ -158,6 +158,18 @@ const missing: Write = ({ parts, Place, place, owner }) => {
 const notAKey: Write = ({ parts, owner }) => {
   const [, , , setting = "", ...rest] = parts;
   const name = rest.at(-1) ?? setting;
+  if (setting === "types" && rest.at(-2) === "setup_after") {
+    const own = rest.at(-3);
+    return own === name
+      ? {
+          text: `The type ${own} of ${owner} has a set-up time after itself.`,
+          hint: "A unit that goes on with the same type needs no set-up: remove it.",
+        }
+      : {
+          text: `The type ${own} of ${owner} has a set-up time after ${name}, which is not one of its types.`,
+          hint: `Add the type ${name}, or remove the time.`,
+        };
+  }
   if (setting === "weights" || (setting === "matches" && rest.length === 1)) {
     const what = setting === "weights" ? "weight" : "match";
     return {
@@ -174,6 +186,21 @@ const wrongValue: Write = (said) => {
     return {
       text: `The lower bound of the decision ${said.owner} is above its upper bound.`,
       hint: "Lower the one, or raise the other.",
+    };
+  }
+  if (/^The 'types' of .* have no entry/.test(issue.message)) {
+    return {
+      text: `${said.owner} tells item types apart, and has none yet.`,
+      hint: "Add a type, or remove the item types.",
+    };
+  }
+  const same = /^The item type '(.*)' of .* is told by the number (\S+), as '(.*)' already is/.exec(
+    issue.message,
+  );
+  if (same !== null) {
+    return {
+      text: `The types ${same[1]} and ${same[3]} of ${said.owner} are both told by the number ${same[2]}.`,
+      hint: "Give each type its own number.",
     };
   }
   if (value === "") return null;
@@ -305,10 +332,18 @@ const wrongParameter: Write = (said) => {
 };
 
 const distribution: Write = ({ Place, value, issue, parts, model }) => {
-  const of = placeOf(model, `/${parts.slice(0, 4).join("/")}`) ?? "";
+  // The distribution itself, which an item type holds further in (issue 1164).
+  let deep = parts.length;
+  while (deep > 4 && own(Object(valueAt(model, parts.slice(0, deep))), "dist") === undefined) {
+    deep -= 1;
+  }
+  const of = placeOf(model, `/${parts.slice(0, deep).join("/")}`) ?? "";
   if (/is missing|has no 'dist'/.test(issue.message)) return { text: `${Place} is not set.` };
   if (/must be greater than zero/.test(issue.message)) {
     return { text: `${Place} is ${value}; it must be above zero.` };
+  }
+  if (/cannot be below zero/.test(issue.message)) {
+    return { text: `${Place} is ${value}; a time cannot be below zero.` };
   }
   if (/is not a known distribution|is not a distribution/.test(issue.message)) {
     return { text: `${opening(of)} is not a distribution.`, hint: "Choose one from its list." };

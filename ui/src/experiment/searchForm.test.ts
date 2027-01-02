@@ -214,6 +214,11 @@ describe("what the form saves", () => {
 it("gives a limit the units of its metric", () => {
   expect(limitUnits("till.wait.p95")).toContain("min");
   expect(limitUnits("exit.cycle_time.mean")).toContain("min");
+  // An item type's measure is given as the measure is, whatever the type's name (issue 1164).
+  expect(limitUnits("till.bread.wait.p95")).toContain("min");
+  expect(limitUnits("exit.wait.throughput")).toContain("1/h");
+  expect(limitUnits("exit.wait.count")).toBeNull();
+  expect(limitUnits("till.bread.wait.within_target")).toBeNull();
   expect(limitUnits("exit.throughput")).toContain("1/h");
   expect(limitUnits("till.wait.within_target")).toBeNull();
   expect(limitUnits("model.wip.mean")).toBeNull();

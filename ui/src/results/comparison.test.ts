@@ -105,6 +105,23 @@ describe("the headline of a comparison", () => {
     );
   });
 
+  it("counts an item type's part once, and names it where it alone is told apart (issue 1164)", () => {
+    const even: Record<string, Row> = {
+      "exit.throughput": [RATE, RATE, false],
+      "exit.bread.throughput": [RATE / 2, RATE / 4],
+      "exit.cake.throughput": [RATE / 2, (3 * RATE) / 4],
+      "exit.cycle_time.mean": [480, 480, false],
+    };
+    expect(comparison(options(even), [])).not.toMatch(/fewer|finishes/);
+    const waits = {
+      "till.wait.mean": [60, 60, false] as Row,
+      "till.bread.wait.mean": [60, 30] as Row,
+    };
+    expect(comparison(options({ ...even, ...waits }), [])).toMatch(
+      /cuts the average wait \(bread\) at till/,
+    );
+  });
+
   it("gives a cause only for the station it names", () => {
     const cause = ", because weld is the bottleneck: busy 90% of the time.";
     expect(comparison(options({ "weld.wait.mean": [900, 600] }), [WELD])).toContain(cause);
@@ -275,6 +292,40 @@ describe("the best of three options or more (issue 1136)", () => {
   const base = time(600);
   const three = time(120);
   const five = time(60);
+
+  it("is judged on a block's own measures, not on an item type's (issue 1164)", () => {
+    const option = (all: number, bread: number, cake: number, rate = RATE) => ({
+      ...time(all, rate),
+      "exit.bread.cycle_time.mean": bread,
+      "exit.cake.cycle_time.mean": cake,
+      "exit.bread.throughput": rate / 2,
+      "exit.cake.throughput": rate / 2,
+    });
+    const quick = {
+      base: option(480, 480, 480),
+      b: option(400, 300, 490),
+      c: option(440, 200, 479),
+    };
+    expect(comparison(many(quick), [])).toMatch(
+      /^Option b is the best of the 3 options on the average time in the system at exit\. (?!.*slower)/,
+    );
+    const more = {
+      base: option(480, 480, 480),
+      b: option(480, 480, 480, 2 * RATE),
+      c: option(480, 480, 480, 1.5 * RATE),
+    };
+    expect(comparison(many(more), [])).toMatch(
+      /^Option b is the best of the 3 options on the throughput at exit\./,
+    );
+    const worse = {
+      base: option(480, 480, 480),
+      b: option(490, 400, 580),
+      c: option(500, 400, 600),
+    };
+    expect(comparison(many(worse), [])).toMatch(
+      /^No other option does better than option base on the average time in the system at exit,/,
+    );
+  });
 
   it("is named whatever the order the options were added in", () => {
     const text =

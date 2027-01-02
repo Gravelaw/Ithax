@@ -470,6 +470,7 @@ Notes on the rows:
 - `GET /v1/schema/components/{type}`: `{type, domain, engine, description, inputs, outputs, outputs_from, inputs_from, settings, metrics, metrics_from, metrics_if}`, and for a type with an expression setting `expression`, `{grammar, functions, comparisons, example}` (#807).
   `metrics_from` names the setting whose entries give more measures, each with the stepped statistics (a population's `states`; spec 5), or is `null`.
   `metrics_if` maps a setting to the measure that it adds when it is given (a server's `wait_target` to `wait.within_target`; #819).
+  `metrics_by_type` lists the measures that are also reported for each of the component's item types, as `<type>.<measure>` (#1164).
   `description` is one sentence summarising the type's Behaviour in spec 2's "Block reference"; `outputs_from` names the setting whose entries are the output ports (`routes` for a branch) or is `null`, and `inputs_from` the setting whose keys are the input ports (`parts` for an assemble, #354) or is `null`; each setting is `{name, kind, required, ...}` with the keys of the model layer's catalogue that apply to it (`dimension`, `integer`, `many`, `choices`, `refers_to`, `fields`, `keyed_by`, `values`, `required_when`, `minimum`, `exclusive_minimum`, `maximum`, `exclusive_maximum`, `min_items`, `default`), a time default written as a quantity in seconds (`"86400 s"`).
   A type no installed adapter has is 404 with E185 (AKS-110).
 - Templates (AKS-122, owner to confirm; spec 4 "Template package").
@@ -1142,6 +1143,8 @@ Each says its milestone where it is not built yet, and until then the screens do
   Study says under the run length what the results cover on the clock, as "results from day 1, 6:00 to day 2, 6:00", for a model with a schedule, opening hours or an `arrival_rate`.
   A new project runs for a whole day, 24 h, so that a shift added to it counts whole; spec 1's W214 says so when a run does not.
 - **Opening hours** (#823, M21c).
+  The item types of a server or a sink (#1164) have a group each, with the number that tells the type and, on a server, its times; a new one takes the first whole number that is free, and the type before a set-up is chosen from the others in a menu.
+  Results write a type's measure with the type in brackets, "average wait (bread)", and a comparison counts it as a part of its block's.
   The `targets` of an `opening_hours` block are ticked, not typed: a tick box for each block of the model that may be named, and for each name in the file that is no such block, so that it can be taken out.
   The block's card says how many blocks it opens, and a "sets hours" line leads to each.
 - **A form saves only when it is complete** (#597, M21c; the product review's "nothing invalid is saved by a single click (Search, Add objective)").

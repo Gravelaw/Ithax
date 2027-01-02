@@ -14,7 +14,7 @@
  */
 
 import { readNumber } from "../canvas/model";
-import { own } from "../canvas/own";
+import { hasOwn, own } from "../canvas/own";
 import { counted } from "../components/counts";
 
 /** Seconds in each Phase 1 time unit (spec 1 "Quantities"; `ithax.model.units.UNIT_SIZES`). */
@@ -163,7 +163,10 @@ export function timeUnit(seconds: number): readonly [string, number] {
 
 /** Whether a metric is a share of time, shown as a percentage. */
 export function isState(metric: string): boolean {
-  return metric.includes(`.${STATE}`) || metric.endsWith(WORKING);
+  // Not a measure of an item type called "state" (issue 1164).
+  return (
+    (metric.split(".")[1] === "state" && metric.split(".").length === 3) || metric.endsWith(WORKING)
+  );
 }
 
 /** Whether a metric is read in a table of its own, so not among the key numbers: a share of time
@@ -307,6 +310,7 @@ const STATISTICS: Readonly<Record<string, string>> = {
   availability: "availability",
   scheduled_fraction: "scheduled share",
   "state.working": "share of time working",
+  "state.setup": "share of time in set-up",
   "state.blocked": "share of time blocked",
   "state.waiting": "share of time waiting for the pool",
   "state.down": "share of time down",
@@ -331,6 +335,32 @@ const STATISTICS: Readonly<Record<string, string>> = {
   wip: "items in the system",
 };
 
+/** Whether a metric is that of one item type of a block, `oven.bread.wait.mean`, so a part of the
+ * block's own (issue 1164). */
+export function isOfItemType(metric: string): boolean {
+  const [, type = "", ...measure] = metric.split(".");
+  const isMeasure = hasOwn(STATISTICS, [type, ...measure].join("."));
+  return !isMeasure && hasOwn(STATISTICS, measure.join("."));
+}
+
+/** What a metric is of, in words: a block, or an item type of it, as in "oven (bread)". */
+export function ownerWords(owner: string): string {
+  const dot = owner.indexOf(".");
+  return dot < 0 ? owner : `${owner.slice(0, dot)} (${owner.slice(dot + 1)})`;
+}
+
+/** A statistic in words; one of an item type's has the type after it, as in "average wait
+ * (bread)" (issue 1164). */
+function statisticWords(statistic: string): string {
+  const words = own<string>(STATISTICS, statistic);
+  if (words !== undefined) return words;
+  const dot = statistic.indexOf(".");
+  const ofType = dot < 0 ? undefined : own<string>(STATISTICS, statistic.slice(dot + 1));
+  return ofType === undefined
+    ? statistic.replace(/[._]/g, " ")
+    : `${ofType} (${statistic.slice(0, dot)})`;
+}
+
 /**
  * A metric's name in words (#91): the component's id, which the user chose, then its
  * statistic, so `till.wait.mean` is "till: average wait" and `model.wip.mean` "whole model:
@@ -340,8 +370,7 @@ export function metricWords(metric: string): string {
   const dot = metric.indexOf(".");
   if (dot < 0) return metric;
   const component = metric.slice(0, dot);
-  const statistic = metric.slice(dot + 1);
-  const words = own<string>(STATISTICS, statistic) ?? statistic.replace(/[._]/g, " ");
+  const words = statisticWords(metric.slice(dot + 1));
   return `${component === "model" ? "whole model" : component}: ${words}`;
 }
 
@@ -387,8 +416,7 @@ export function metricPhrase(metric: string): string {
   const dot = metric.indexOf(".");
   if (dot < 0) return metric;
   const component = metric.slice(0, dot);
-  const statistic = metric.slice(dot + 1);
-  const words = own<string>(STATISTICS, statistic) ?? statistic.replace(/[._]/g, " ");
+  const words = statisticWords(metric.slice(dot + 1));
   return component === "model" ? `the ${words}` : `the ${words} at ${component}`;
 }
 

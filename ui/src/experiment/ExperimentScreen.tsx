@@ -19,6 +19,7 @@ import type { ApiClient } from "../api/client";
 import type { ComponentType, Experiment, Issue, Model, Project, RunTarget } from "../api/types";
 import type { Route } from "../app/router";
 import { lock, RowKeysContext, useBusy, usePicked } from "../canvas/busy";
+import { CommitInput, FieldIssues } from "../canvas/CommitInput";
 import { clockSpan } from "../canvas/clock";
 import { experimentShown } from "../canvas/ExperimentPicker";
 import {
@@ -46,7 +47,6 @@ import { own } from "../canvas/own";
 import { editsWrite } from "../canvas/plans";
 import { RunTargetPicker, type TargetChoice, targetSent, useRunTarget } from "../canvas/RunTarget";
 import { scenariosIn } from "../canvas/rows";
-import { CommitInput, FieldIssues } from "../canvas/SettingFields";
 import type { CanvasSession, SessionState } from "../canvas/session";
 import { NOTICE_MS, RUN_WAIT, RunButton, RunReason, runBlocked, useRun } from "../canvas/Toolbar";
 import { type Commit, type FieldName, GONE_WHY, innerKey } from "../canvas/waiting";

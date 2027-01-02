@@ -353,16 +353,26 @@ export function renameScenarioPlan(experimentId: string, from: string, to: strin
   };
 }
 
+/** The item types that a server or a sink tells apart (issue 1164). */
+function itemTypes(params: unknown): string[] {
+  return Object.keys(own<object>(own(params, "types"), "each") ?? {});
+}
+
 /** The metric names objectives and constraints may use (spec 1 "Metric names"). */
 export function metricNames(model: Model, types: Record<string, ComponentType>): string[] {
   const names: string[] = [];
   for (const component of components(model)) {
     const type = own<ComponentType>(types, component.type);
-    for (const metric of type?.metrics ?? []) names.push(`${component.id}.${metric}`);
+    const measures = [...(type?.metrics ?? [])];
     for (const [setting, metric] of Object.entries(type?.metrics_if ?? {})) {
       const isGiven = (component.params?.[setting] ?? null) !== null;
-      if (isGiven) names.push(`${component.id}.${metric}`);
+      if (isGiven) measures.push(metric);
     }
+    const ofTypes = (type?.metrics_by_type ?? []).filter((metric) => measures.includes(metric));
+    for (const name of itemTypes(component.params)) {
+      measures.push(...ofTypes.map((metric) => `${name}.${metric}`));
+    }
+    names.push(...measures.map((measure) => `${component.id}.${measure}`));
   }
   names.push("model.wip.mean", "model.wip.start", "model.wip.end");
   return names;

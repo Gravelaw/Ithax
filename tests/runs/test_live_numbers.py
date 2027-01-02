@@ -192,8 +192,10 @@ def test_the_metrics_with_a_table_of_their_own_are_not_sent() -> None:
     """The shares of time (#820) and percentiles (#819) are read together, on Results."""
     rows = [("cut.state.idle", 0.5, "1"), ("cut.wait.p90", 90.0, "s")]
     rows += [("cut.utilization.working", 0.4, "1"), ("cut.wait.mean", 60.0, "s")]
+    rows += [("cut.state.wait.mean", 30.0, "s")]  # of an item type called "state" (#1164)
     live = live_of(Progress(0.5, "", FinishedReplication("a", rows)))
-    assert live == Replication("a", {"cut.wait.mean": (60.0, "s")}, 1)
+    waits = {"cut.wait.mean": (60.0, "s"), "cut.state.wait.mean": (30.0, "s")}
+    assert live == Replication("a", waits, 2)
 
 
 def test_a_candidate_arrives_as_it_was_sent() -> None:

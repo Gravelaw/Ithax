@@ -11,29 +11,21 @@
  * interface, says what is wrong with it. A field shows the service's issues whose `path`
  * names it.
  */
-import { WarningCircleIcon } from "@phosphor-icons/react";
 import {
-  type AriaAttributes,
   type FocusEvent,
   type FormEvent,
-  type KeyboardEvent,
   type ReactNode,
-  type Ref,
-  useContext,
   useEffect,
   useId,
-  useImperativeHandle,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import type { ApiResult } from "../api/client";
 import type { Component, Issue, Model, SettingDescription } from "../api/types";
 import { joined } from "../components/counts";
-import { useClaim } from "../issues/claims";
-import { IssueModel, IssueText } from "../issues/IssueText";
 import { figures, inUnit, quantity } from "../results/display";
-import { KeepingContext, lock, useBusy, useDraft, usePicked, useRevision } from "./busy";
+import { lock, useBusy, useDraft, usePicked } from "./busy";
+import { CommitInput, type Draft, FieldIssues, saidOf } from "./CommitInput";
 import { clockAt } from "./clock";
 import {
   components,
@@ -68,7 +60,6 @@ import { clearPlan, componentIn, type EditPlan, settingLabel, settingPlan } from
 import { RouteOrder, routeOrder } from "./RouteOrder";
 import { sameValue } from "./review";
 import { insideBlock, type RowKeys } from "./rows";
-import { byLook, isTried } from "./toFillIn";
 import {
   alongside,
   isSearched,
@@ -78,7 +69,6 @@ import {
   tryChangeEdits,
   valueIn,
 } from "./tryChange";
-import { UnsetMark } from "./Unset";
 import {
   blockCommit,
   blockField,
@@ -129,237 +119,6 @@ export interface FieldContext {
 }
 
 type Segments = readonly (string | number)[];
-
-/** The issues of a field: "To fill in" while it has no value, else what is wrong with it. `of` is
- * the id of the control that they are about. */
-export function FieldIssues({
-  issues = [],
-  of,
-}: {
-  issues?: Issue[] | undefined;
-  of?: string | undefined;
-}) {
-  useClaim(issues);
-  const { unset, error, warning } = byLook(issues, useContext(IssueModel));
-  const wrong = [...error, ...warning];
-  return (
-    <>
-      {unset.length === 0 ? null : <UnsetMark {...(of ? { id: unsetId(of) } : {})} of={unset} />}
-      {wrong.length === 0 ? null : (
-        <ul className="field-issues">
-          {wrong.map((issue) => (
-            <li key={`${issue.code} ${issue.message}`} className={`field-issue ${issue.severity}`}>
-              <WarningCircleIcon aria-hidden="true" size={14} weight="fill" />
-              <div>
-                <IssueText issue={issue} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
-/** The id of the mark beside the control `id`, which describes it. */
-export const unsetId = (id: string) => `${id}-unset`;
-
-/** What a control says of its issues: that it is wrong, or needed and not yet set. */
-export function saidOf(
-  id: string,
-  issues: Issue[] | undefined,
-  model: Model,
-  hint?: string,
-): Pick<AriaAttributes, "aria-describedby" | "aria-invalid" | "aria-required"> {
-  const { unset, error, warning } = byLook(issues ?? [], model);
-  const isWrong = error.length + warning.length > 0 || unset.some(isTried);
-  const described = [hint, unset.length > 0 ? unsetId(id) : undefined].filter(Boolean).join(" ");
-  return {
-    ...(described === "" ? {} : { "aria-describedby": described }),
-    ...(isWrong ? { "aria-invalid": true } : {}),
-    ...(unset.length > 0 ? { "aria-required": true } : {}),
-  };
-}
-
-/** What a control beside a text box does with the draft in it. */
-export interface Draft {
-  /** Puts `text` in the draft at the caret and moves the focus there; nothing is sent. */
-  insert(text: string): void;
-  /** Commits the draft, as leaving the box does. */
-  commit(): void;
-}
-
-/** A text box that commits on Enter or on leaving it, and reverts on Escape. */
-export function CommitInput({
-  id,
-  value,
-  onCommit,
-  readOnly,
-  mono,
-  describedBy,
-  invalid,
-  said,
-  label,
-  placeholder,
-  keeps,
-  onTyping,
-  draft,
-}: {
-  id: string;
-  value: string;
-  /** Takes the text; `false` means nothing is sent for it, and the box shows the saved value. */
-  onCommit: (text: string) => unknown;
-  readOnly: boolean;
-  mono?: boolean;
-  describedBy?: string;
-  invalid?: boolean;
-  /** Both of these for a setting: what describes it, and whether it is wrong or needed (`saidOf`). */
-  said?: ReturnType<typeof saidOf>;
-  /** Its accessible name, where no `<label>` names it (a table cell). */
-  label?: string;
-  /** Shown while the box is empty, such as the value used when it is left empty. */
-  placeholder?: string;
-  /**
-   * The field a notice names. Its `onCommit` waits its turn while a write is answered
-   * (`CanvasSession.commit`; issues 795 and 872), and the box keeps what is being typed in it
-   * while the canvas's own writes change the model.
-   */
-  keeps: FieldName;
-  /** Called as something is typed in it. */
-  onTyping?: () => void;
-  /**
-   * For a control that adds to the draft. Both are inside one `[data-draft]` element, and
-   * moving the focus from the box to that control does not commit.
-   */
-  draft?: Ref<Draft>;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  const [caret, setCaret] = useState<{ at: number } | null>(null);
-  const busy = useBusy();
-  const revision = useRevision();
-  const { outside, now, lose, settle } = useContext(KeepingContext);
-  const [text, setText] = useState(value);
-  // Unless it is typed in, the box shows the saved value again whenever the model changes (an
-  // answer, a reload); another client's change ends what is typed too (review of PR #45).
-  // The text this box has just sent, so leaving the box while its write is answered is not
-  // a second commit; forgotten when the answer comes.
-  const sent = useRef<string | null>(null);
-  // Compared while rendering, not in an effect: an effect run late (after the first
-  // keystroke) would throw that keystroke away.
-  const [shownFor, setShownFor] = useState({ value, revision, outside });
-  const focused = useRef(false);
-  /** Whether something was typed since the box was last left. */
-  const edited = useRef(false);
-  // What was being typed when another client changed the model, to be told.
-  const [dropped, setDropped] = useState<string | null>(null);
-  const theirs = shownFor.outside !== outside;
-  // One that waits stays as typed until its own write has been answered.
-  const waits = busy && sent.current !== null && !theirs;
-  if ((shownFor.value !== value || shownFor.revision !== revision || theirs) && !waits) {
-    const typing = focused.current && text !== (sent.current ?? shownFor.value);
-    setShownFor({ value, revision, outside });
-    if (!typing || theirs) setText(value);
-    if (typing && theirs) setDropped(text);
-  }
-  useEffect(() => {
-    if (!busy) sent.current = null;
-  }, [busy]);
-  useEffect(() => {
-    if (dropped === null) return;
-    lose(keeps, dropped);
-    setDropped(null);
-  }, [dropped, keeps, lose]);
-  const commit = () => {
-    const isTyped = edited.current;
-    edited.current = false;
-    if (text === (sent.current ?? value)) {
-      // Typed again and held: a notice that it was not saved is answered (issue 872).
-      if (isTyped && sent.current === null) settle(keeps, text);
-      return;
-    }
-    sent.current = text;
-    if (onCommit(text) === false) {
-      sent.current = null;
-      setText(value);
-    }
-  };
-  // A box taken off the screen while it is typed in (its row was removed, or its page turned)
-  // is not left, so no `onBlur` comes: the change is given then, for the session to save it or to
-  // tell why it cannot; not after another client's change, for it was typed for the model before.
-  const taken = useRef(() => {});
-  useEffect(() => {
-    taken.current = () => {
-      if (!focused.current || text === (sent.current ?? value)) return;
-      if (now() === outside) onCommit(text);
-      else lose(keeps, text);
-    };
-  });
-  useEffect(() => () => taken.current(), []);
-  useImperativeHandle(draft, () => ({
-    insert: (added) => {
-      const start = input.current?.selectionStart ?? text.length;
-      const end = input.current?.selectionEnd ?? start;
-      // Tab into the box selects all of it, which nobody chose to replace: the name goes last.
-      const all = start === 0 && end === text.length;
-      const before = text.slice(0, all ? end : start);
-      const after = text.slice(end);
-      // Never joined to a name or a number beside it.
-      const name = `${/\w$/.test(before) ? " " : ""}${added}`;
-      setText(before + name + (/^\w/.test(after) ? " " : "") + after);
-      setCaret({ at: before.length + name.length });
-    },
-    commit,
-  }));
-  // Once the box holds what was added, the caret stands after it.
-  useLayoutEffect(() => {
-    if (caret === null) return;
-    input.current?.focus();
-    input.current?.setSelectionRange(caret.at, caret.at);
-  }, [caret]);
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      commit();
-    } else if (event.key === "Escape") {
-      edited.current = false;
-      setText(sent.current ?? value);
-    }
-  };
-  return (
-    <input
-      ref={input}
-      id={id}
-      type="text"
-      className={mono ? "mono" : undefined}
-      value={text}
-      readOnly={readOnly}
-      aria-label={label}
-      placeholder={placeholder}
-      aria-describedby={describedBy}
-      aria-invalid={invalid ? true : undefined}
-      {...said}
-      onChange={(event) => {
-        edited.current = true;
-        onTyping?.();
-        setText(event.target.value);
-      }}
-      onFocus={() => {
-        focused.current = true;
-      }}
-      onBlur={(event) => {
-        focused.current = false;
-        const beside = draft && event.currentTarget.closest("[data-draft]");
-        if (!beside?.contains(event.relatedTarget)) commit();
-      }}
-      onKeyDown={onKeyDown}
-      onPaste={(event) => {
-        // A block of cells that the table around the box has taken (issue 822): what was typed
-        // before must not be committed over the cell pasted here.
-        if (event.defaultPrevented) setText(value);
-      }}
-    />
-  );
-}
 
 function Field({
   label,
@@ -417,6 +176,11 @@ export function labelOf(
 const NAMES: ReadonlyMap<string, string> = new Map([
   ["crew", "Crew when units fail"],
   ["stop_at_failed", "Stop when this many units have failed"],
+  ["types", "Item types"],
+  ["each", "Types"],
+  ["equals", "When the attribute is"],
+  ["setup", "Set-up time"],
+  ["setup_after", "Set-up time after another type"],
 ]);
 const CHOICES: ReadonlyMap<string, string> = new Map([
   ["moves", "moves to working units"],
@@ -1281,9 +1045,16 @@ function KeyedField({
   );
 }
 
-/** What a new entry of a named object starts as: 1 for a count such as a part's, and a
- * constant 1, a time or a plain number by its dimension, for a distribution (issue 358). */
-function firstValue(values: SettingDescription, model: Model): unknown {
+/** What a new entry of a named object starts as: 1 for a count such as a part's, a
+ * constant 1, a time or a plain number by its dimension, for a distribution (issue 358), and for an
+ * item type the first whole number that none of `there` has (issue 1164). */
+function firstValue(values: SettingDescription, model: Model, there: unknown): unknown {
+  if (values.fields) {
+    const used = new Set(Object.values(there ?? {}).map((one) => own(one, "equals")));
+    let number = 1;
+    while (used.has(number)) number += 1;
+    return { equals: number };
+  }
   if (values.kind !== "distribution") return 1;
   return { dist: "constant", value: fieldIsTime(values, true) ? `1 ${offeredTimeUnit(model)}` : 1 };
 }
@@ -1306,14 +1077,31 @@ function NamedField({
   const keys =
     typeof value === "object" && value !== null && !Array.isArray(value) ? Object.keys(value) : [];
   const values = setting.values ?? PLAIN;
-  const name = words(setting.name).toLowerCase();
+  const name = nameOf(setting).toLowerCase();
+  const add = (text: string) => {
+    const key = text.trim();
+    if (key === "") return false;
+    // One that is there by its turn stays as it is.
+    return writeTyped(ctx, [...segments, key], text, (current: unknown) =>
+      current === undefined ? firstValue(values, ctx.model, value) : undefined,
+    );
+  };
   return (
     <fieldset className="group" {...groupOf(ctx, segments)}>
       <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} of={groupOf(ctx, segments).id} />
       {keys.map((key) => (
         <div key={key} className="row-group">
-          {values.kind === "distribution" ? (
+          {values.fields ? (
+            // An item type (issue 1164): its number, its times.
+            <GroupField
+              ctx={ctx}
+              setting={values}
+              segments={[...segments, key]}
+              required
+              label={key}
+            />
+          ) : values.kind === "distribution" ? (
             // A source's attributes (issue 358): one distribution per name.
             <DistributionField
               ctx={ctx}
@@ -1341,28 +1129,67 @@ function NamedField({
           </button>
         </div>
       ))}
-      <Field label={`Add to ${name}`} htmlFor={id} issues={undefined}>
-        <CommitInput
-          id={id}
-          value=""
-          keeps={blockField(
-            { key: ctx.rowKey, id: ctx.component.id },
-            fieldPlace(ctx, segments, "#new").place,
-            `New entry of ${fieldPlace(ctx, segments).name}`,
-          )}
-          mono
-          readOnly={ctx.readOnly}
-          onCommit={(text) => {
-            const key = text.trim();
-            if (key === "") return false;
-            // One that is there by its turn stays as it is.
-            return writeTyped(ctx, [...segments, key], text, (current: unknown) =>
-              current === undefined ? firstValue(values, ctx.model) : undefined,
-            );
-          }}
-        />
-      </Field>
+      {setting.name === "setup_after" ? (
+        <AddOther ctx={ctx} segments={segments} taken={keys} onAdd={add} />
+      ) : (
+        <Field label={`Add to ${name}`} htmlFor={id} issues={undefined}>
+          <CommitInput
+            id={id}
+            value=""
+            keeps={blockField(
+              { key: ctx.rowKey, id: ctx.component.id },
+              fieldPlace(ctx, segments, "#new").place,
+              `New entry of ${fieldPlace(ctx, segments).name}`,
+            )}
+            mono
+            readOnly={ctx.readOnly}
+            onCommit={add}
+          />
+        </Field>
+      )}
     </fieldset>
+  );
+}
+
+/** Adds the set-up time after one of the other item types (issue 1164), which a menu offers. */
+function AddOther({
+  ctx,
+  segments,
+  taken,
+  onAdd,
+}: {
+  ctx: FieldContext;
+  segments: Segments;
+  taken: readonly string[];
+  onAdd: (name: string) => boolean;
+}) {
+  const busy = useBusy();
+  const own = String(segments.at(-2));
+  const types = valueAt(ctx.component.params, segments.slice(0, -2));
+  const names = Object.keys(typeof types === "object" && types !== null ? types : {});
+  const others = names.filter((name) => name !== own && !taken.includes(name));
+  if (others.length === 0) {
+    return taken.length > 0 ? null : <p className="hint">Add another type first.</p>;
+  }
+  return (
+    <Field
+      label={`Add a set-up time of ${own} after`}
+      htmlFor={`${fieldOf(ctx.component.id, segments)}-add`}
+    >
+      <select
+        id={`${fieldOf(ctx.component.id, segments)}-add`}
+        value=""
+        {...lock(ctx.readOnly, busy)}
+        onChange={(event) => onAdd(event.target.value)}
+      >
+        <option value="">Choose a type</option>
+        {others.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </Field>
   );
 }
 
@@ -1446,17 +1273,19 @@ function GroupField({
   setting,
   segments,
   required,
+  label,
 }: {
   ctx: FieldContext;
   setting: SettingDescription;
   segments: Segments;
   required: boolean;
+  label?: string;
 }) {
   const busy = useBusy();
   const value = valueAt(ctx.component.params, segments);
   return (
     <fieldset className="group" {...groupOf(ctx, segments)}>
-      <legend className="field-label">{labelOf(ctx, setting, required)}</legend>
+      <legend className="field-label">{label ?? labelOf(ctx, setting, required)}</legend>
       <FieldIssues issues={ctx.issues.get(pointer(segments))} of={groupOf(ctx, segments).id} />
       {(setting.fields ?? []).map((field) => (
         <SettingField
@@ -1473,7 +1302,7 @@ function GroupField({
           {...lock(ctx.readOnly, busy)}
           onClick={() => clear(ctx, segments)}
         >
-          Remove {words(setting.name).toLowerCase()}
+          Remove {nameOf(setting).toLowerCase()}
         </button>
       )}
     </fieldset>
@@ -1524,8 +1353,16 @@ export function SettingField({
   const required =
     segments.length > 1 ? setting.required : isRequired(setting, ctx.component.params);
   if (setting.kind === "distribution") {
+    // Beside the set-up time of each item type (issue 1164).
+    const forAll = segments.join() === "types,setup" ? "Set-up time of every type" : undefined;
     return (
-      <DistributionField ctx={ctx} setting={setting} segments={segments} required={required} />
+      <DistributionField
+        ctx={ctx}
+        setting={setting}
+        segments={segments}
+        required={required}
+        {...(forAll === undefined ? {} : { label: `${forAll} (optional)` })}
+      />
     );
   }
   if (setting.kind === "boolean") {

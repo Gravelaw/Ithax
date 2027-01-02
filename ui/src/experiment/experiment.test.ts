@@ -311,6 +311,24 @@ describe("objectives, constraints and the search", () => {
     expect(metricNames(model, componentTypes)).toContain(share);
   });
 
+  it("lists the measures of each item type (issue 1164)", () => {
+    const model = coffeeShop();
+    const blocks = model.components as { params: Record<string, unknown> }[];
+    const types = { attribute: "product", each: { bread: { equals: 1 }, cake: { equals: 2 } } };
+    for (const block of blocks.slice(1)) block.params.types = types;
+    const names = metricNames(model, componentTypes);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "till.state.setup",
+        "till.bread.wait.mean",
+        "till.cake.wait.p95",
+        "exit.cake.throughput",
+      ]),
+    );
+    expect(names).not.toContain("till.bread.wait.within_target");
+    expect(names).not.toContain("till.bread.utilization");
+  });
+
   it("appends to a list, creating it when absent", () => {
     const model = withScenarios();
     const item = { id: "c", metric: "till.utilization", op: "<=", value: 0.85 };

@@ -406,7 +406,29 @@ export function placeWords(root: unknown, segments: readonly (string | number)[]
  * (three reviews of pull request 521).
  */
 export function settingPlaceWords(params: unknown, segments: readonly (string | number)[]): string {
-  return wordsOf(params, segments, true);
+  return itemTypeWords(segments) ?? wordsOf(params, segments, true);
+}
+
+/** A place in the item types of a server or a sink (issue 1164): "mean of the service time of
+ * cake", "set-up time of cake after bread"; `null` outside them. */
+function itemTypeWords(segments: readonly (string | number)[]): string | null {
+  const [setting, part, name, field, ...rest] = segments.map(String);
+  if (setting !== "types" || part === undefined) return null;
+  const inner = (place: string, more: readonly string[]) => [...more].reverse().concat(place);
+  if (part !== "each") {
+    const more = [name, field, ...rest].filter((one) => one !== undefined);
+    const place = part === "setup" ? "set-up time of the item types" : `${part} of the item types`;
+    return inner(place, more).join(" of ");
+  }
+  if (name === undefined) return "list of item types";
+  if (field === undefined) return `item type ${name}`;
+  if (field === "setup_after") {
+    const [earlier, ...more] = rest;
+    const after = earlier === undefined ? "after another type" : `after ${earlier}`;
+    return inner(`set-up time of ${name} ${after}`, more).join(" of ");
+  }
+  const what = { equals: "number", service: "service time", setup: "set-up time" }[field] ?? field;
+  return inner(`${what} of ${name}`, rest).join(" of ");
 }
 
 function wordsOf(

@@ -35,6 +35,13 @@ describe("the shares of a station's time", () => {
     expect(rows[2]?.shares).toEqual({ working: 0.5, blocked: 0, off_shift: 0.25, idle: 0.25 });
   });
 
+  it("have the time of set-ups beside the time at work (issue 1164)", () => {
+    const { states } = stationRows([
+      { id: "default", metrics: [...press, ["press.state.setup", share(0.1)]] },
+    ]);
+    expect(states.map(({ key }) => key)).toEqual(["working", "setup", "blocked"]);
+  });
+
   it("are none for a run from before they were kept", () => {
     expect(stationRows([{ id: "default", metrics: press.slice(0, 1) }])).toEqual({
       rows: [],

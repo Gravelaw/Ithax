@@ -346,6 +346,24 @@ describe("a setting in plain words (issue 264)", () => {
     expect(settingWords(classes, ["probabilities", 0])).toBe("probability 1 of q");
   });
 
+  it("names a place in the item types by the type (issue 1164)", () => {
+    const at = (...segments: string[]) => settingWords({ id: "oven" }, ["types", ...segments]);
+    expect(at("attribute")).toBe("attribute of the item types of oven");
+    expect(at("setup", "mean")).toBe("mean of set-up time of the item types of oven");
+    expect(at("each")).toBe("list of item types of oven");
+    expect(at("each", "cake")).toBe("item type cake of oven");
+    expect(at("each", "cake", "equals")).toBe("number of cake of oven");
+    expect(at("each", "cake", "service", "mean")).toBe("mean of service time of cake of oven");
+    expect(at("each", "cake", "colour")).toBe("colour of cake of oven");
+    expect(at("each", "cake", "setup_after")).toBe(
+      "set-up time of cake after another type of oven",
+    );
+    expect(at("each", "cake", "setup_after", "bread", "value")).toBe(
+      "value of set-up time of cake after bread of oven",
+    );
+    expect(settingWords({ id: "oven" }, ["types"])).toBe("types of oven");
+  });
+
   it("keeps a key a user named as written, digits and underscores too", () => {
     const assemble = { id: "assemble_1", params: { parts: { "2": 1, widget_a: 3 } } };
     expect(settingWords(assemble, ["parts", "2"])).toBe("2 of parts of assemble_1");

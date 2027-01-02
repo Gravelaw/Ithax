@@ -12,6 +12,11 @@ export interface StationState {
 export const STATES: readonly StationState[] = [
   { key: "working", title: "Working", means: "Its units serve an item" },
   {
+    key: "setup",
+    title: "Set-up",
+    means: "Its units are set up for an item of another type than the one before",
+  },
+  {
     key: "blocked",
     title: "Blocked",
     means: "Its units hold an item that cannot go on, such as one the next block has no room for",

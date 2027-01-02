@@ -4,7 +4,7 @@ components (E121, E122, E124, E125) and connections (E130 to E132, E161).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -258,10 +258,16 @@ def _attribute_name_issues(index: int, component: Component) -> list[Issue]:
     if not isinstance(attributes, Mapping):
         return []
     at = ("components", index, "params", "attributes")
-    label = f"An attribute of {_quote(component.id)}"
-    return _identifier_list(
-        [_Entry(name, (*at, name), component.id, label, "") for name in attributes], ""
+    return names_not_identifiers(
+        component.id, f"An attribute of {_quote(component.id)}", attributes, at
     )
+
+
+def names_not_identifiers(
+    component: str, label: str, names: Iterable[str], at: tuple[Segment, ...]
+) -> list[Issue]:
+    """E111 for each key of an object of a component's that is not an identifier."""
+    return _identifier_list([_Entry(name, (*at, name), component, label, "") for name in names], "")
 
 
 def _identifier_list(

@@ -6,17 +6,12 @@ import { MapPinIcon, TruckIcon, WarehouseIcon } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { Component, Edit, Issue, Model, SettingDescription } from "../../../api/types";
 import { PAGE, PageButtons, placeText, usePages } from "../../../components/pages";
+import { CommitInput, FieldIssues, saidOf } from "../../CommitInput";
 import { issueSetting, pointer } from "../../model";
 import { MarkButtons, MarkChip } from "../../ReviewParts";
 import { type Change, changeKind } from "../../review";
 import type { RowKeys } from "../../rows";
-import {
-  CommitInput,
-  type FieldContext,
-  FieldIssues,
-  SettingField,
-  saidOf,
-} from "../../SettingFields";
+import { type FieldContext, SettingField } from "../../SettingFields";
 import { AddButton, GhostRows, MarkCell, markOf, RemoveButton, TableBox } from "../../tables";
 import {
   COLUMNS,

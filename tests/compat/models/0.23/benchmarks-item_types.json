@@ -1,0 +1,114 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "Two types with their own times, benchmark",
+    "description": "Spec 2 benchmark item types (#1164): two Poisson classes, 0.3 and 0.2 a minute, into one server that takes 30 s for a quick item and 2 min for a slow one, both exponential, and serves the quick first without preemption. The waits of each type are Cobham's."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "quick",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "200 s"
+        },
+        "attributes": {
+          "class": {
+            "dist": "constant",
+            "value": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "slow",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "5 min"
+        },
+        "attributes": {
+          "class": {
+            "dist": "constant",
+            "value": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "exponential",
+          "mean": "2 min"
+        },
+        "discipline": "priority",
+        "priority_attribute": "class",
+        "types": {
+          "attribute": "class",
+          "each": {
+            "quick": {
+              "equals": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "30 s"
+              }
+            },
+            "slow": {
+              "equals": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {
+        "types": {
+          "attribute": "class",
+          "each": {
+            "quick": {
+              "equals": 1
+            },
+            "slow": {
+              "equals": 2
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "quick.out",
+      "to": "till.in"
+    },
+    {
+      "from": "slow.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1164
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

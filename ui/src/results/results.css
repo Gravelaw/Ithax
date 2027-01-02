@@ -411,6 +411,11 @@
   background: var(--color-chart-cb-1);
 }
 
+/* Busy, but not with an item: the colour of working in stripes. */
+.state-setup {
+  background: repeating-linear-gradient(45deg, var(--color-chart-cb-1) 0 2px, transparent 2px 4px);
+}
+
 .state-blocked {
   background: var(--color-chart-cb-2);
 }

@@ -124,6 +124,7 @@ def test_a_type_with_an_expression_says_how_to_write_one(client: TestClient) -> 
 
 def test_a_server_is_described_in_full(client: TestClient) -> None:
     server = client.get("/v1/schema/components/server").json()
+    time = {"kind": "distribution", "required": False, "dimension": "time"}
     assert server["settings"] == [
         {"name": "capacity", "kind": "number", "required": True, "integer": True, "minimum": 1},
         {"name": "service", "kind": "distribution", "required": True, "dimension": "time"},
@@ -165,8 +166,49 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "minimum": 0,
             "exclusive_minimum": True,
         },
+        {
+            "name": "types",
+            "kind": "object",
+            "required": False,
+            "fields": [
+                {"name": "attribute", "kind": "identifier", "required": True},
+                {"name": "setup", **time},
+                {
+                    "name": "each",
+                    "kind": "object",
+                    "required": True,
+                    "values": {
+                        "name": "type",
+                        "kind": "object",
+                        "required": True,
+                        "fields": [
+                            {"name": "equals", "kind": "number", "required": True},
+                            {"name": "service", **time},
+                            {"name": "setup", **time},
+                            {
+                                "name": "setup_after",
+                                "kind": "object",
+                                "required": False,
+                                "values": {"name": "set-up", **time},
+                            },
+                        ],
+                    },
+                },
+            ],
+        },
     ]
-    assert server["metrics_if"] == {"wait_target": "wait.within_target"}
+    assert server["metrics_if"] == {
+        "wait_target": "wait.within_target",
+        "types": "state.setup",
+    }
+    assert server["metrics_by_type"] == [
+        "wait.mean",
+        "wait.p50",
+        "wait.p90",
+        "wait.p95",
+        "wait.max",
+        "wait.within_target",
+    ]
     assert server["inputs"] == ["in"]
     assert server["outputs"] == ["out"]
     assert server["outputs_from"] is None
@@ -209,7 +251,7 @@ def test_an_unknown_component_type_is_404_with_e185(client: TestClient) -> None:
 def test_describe_component_names_its_engine_and_domain() -> None:
     described = describe_component("sink", PROCESS_TYPES["sink"], "simpy", "process")
     assert described["engine"] == "simpy"
-    assert [setting["name"] for setting in described["settings"]] == ["time_target"]
+    assert [setting["name"] for setting in described["settings"]] == ["time_target", "types"]
     assert described["metrics_if"] == {"time_target": "cycle_time.within_target"}
 
 
@@ -268,6 +310,7 @@ def test_spec_5_s_component_types_are_served(
         "metrics",
         "metrics_from",
         "metrics_if",
+        "metrics_by_type",
         *(["expression"] if domain == "system_dynamics" else []),
     }
     assert body["metrics_from"] == ("states" if component_type == "population" else None)

@@ -1,0 +1,51 @@
+[
+  {
+    "metric": "till.quick.wait.mean",
+    "value": 61.76470588235294,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2. Here lambda 0.3 and 0.2 a minute, exponential service of mean 0.5 and 2 min (E[S^2] = 0.5 and 8 min^2): W0 = 0.875 min, sigma_1 = 0.15, sigma_2 = 0.55; a quick item waits 0.875/0.85 min, 61.76 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "till.slow.wait.mean",
+    "value": 137.2549019607843,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2. Here lambda 0.3 and 0.2 a minute, exponential service of mean 0.5 and 2 min (E[S^2] = 0.5 and 8 min^2): W0 = 0.875 min, sigma_1 = 0.15, sigma_2 = 0.55; a slow item waits 0.875/(0.85 x 0.45) min, 137.25 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "till.wait.mean",
+    "value": 91.9607843137255,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2. Here lambda 0.3 and 0.2 a minute, exponential service of mean 0.5 and 2 min (E[S^2] = 0.5 and 8 min^2): W0 = 0.875 min, sigma_1 = 0.15, sigma_2 = 0.55; over all items each class counts by its share of the arrivals, 0.6 and 0.4: 91.96 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit.quick.cycle_time.mean",
+    "value": 91.76470588235294,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2. Here lambda 0.3 and 0.2 a minute, exponential service of mean 0.5 and 2 min (E[S^2] = 0.5 and 8 min^2): W0 = 0.875 min, sigma_1 = 0.15, sigma_2 = 0.55; and its service of 30 s: 91.76 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit.slow.cycle_time.mean",
+    "value": 257.2549019607843,
+    "method": "three_se",
+    "source": "Cobham's formula for a non-preemptive priority M/G/1 (A. Cobham, Priority assignment in waiting line problems, Operations Research 2(1), 1954): class k waits W0 / ((1 - sigma_(k-1)) (1 - sigma_k)), W0 = sum lambda_i E[S_i^2] / 2. Here lambda 0.3 and 0.2 a minute, exponential service of mean 0.5 and 2 min (E[S^2] = 0.5 and 8 min^2): W0 = 0.875 min, sigma_1 = 0.15, sigma_2 = 0.55; and its service of 2 min: 257.25 s.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "till.utilization",
+    "value": 0.55,
+    "method": "three_se",
+    "source": "rho = 0.3 x 0.5 + 0.2 x 2 = 0.55; the order of service does not change it.",
+    "milestone": "M24"
+  },
+  {
+    "metric": "exit.quick.throughput",
+    "value": 0.005,
+    "method": "three_se",
+    "source": "A stable queue passes its arrival rate: 0.3 a minute, 1/200 per second.",
+    "milestone": "M24"
+  }
+]
