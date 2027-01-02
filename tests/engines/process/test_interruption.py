@@ -161,7 +161,7 @@ def test_the_most_urgent_of_all_who_wait_is_the_one_that_interrupts(
     make_model: ModelMaker,
 ) -> None:
     """Two nurses until 5, then one. x has one from 2 to 7 and low the other. mid has a unit of
-    s from 3 and high none, from 6: at 7 high takes low's nurse, and nobody else begins."""
+    s from 6 and high none, from 6.5: at 7 high takes low's nurse, and nobody else begins."""
     shifts = [
         {"start": "0 min", "end": "5 min", "capacity": 2},
         {"start": "5 min", "end": "24 h", "capacity": 1},

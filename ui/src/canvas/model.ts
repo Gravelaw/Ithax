@@ -275,7 +275,7 @@ export function portsOf(
 }
 
 /** What kind of reference line a setting draws (`design-system.md` "Line styles"). */
-export type ReferenceKind = "pool" | "schedule" | "failure";
+export type ReferenceKind = "pool" | "repair" | "schedule" | "failure";
 
 export interface Reference {
   /** The resource block the line starts at, and the block it names. */
@@ -284,8 +284,8 @@ export interface Reference {
   kind: ReferenceKind;
 }
 
-/** A server's `pool` and `pools`, a `schedule`'s or `failure`'s `target` and each of the `targets` of
- * `opening_hours`, where both blocks exist. */
+/** A server's `pool` and `pools`, a `failure`'s `repair_pool`, a `schedule`'s or `failure`'s `target`
+ * and each of the `targets` of `opening_hours`, where both blocks exist. */
 export function references(model: Model): Reference[] {
   const all = components(model);
   const ids = new Set(all.map((component) => component.id));
@@ -298,7 +298,10 @@ export function references(model: Model): Reference[] {
         found.push({ from, to: component.id, kind: "pool" });
       }
     }
-    const target = component.params.target;
+    const { target, repair_pool } = component.params;
+    if (component.type === "failure" && typeof repair_pool === "string" && ids.has(repair_pool)) {
+      found.push({ from: repair_pool, to: component.id, kind: "repair" });
+    }
     if (
       (component.type === "schedule" || component.type === "failure") &&
       typeof target === "string" &&
@@ -749,6 +752,8 @@ const HAS_A_SAY: ReadonlyMap<string, Asks> = new Map<string, Asks>([
   ["pools", (_, model) => components(model).some(({ type }) => type === "resource_pool")],
   ["keep", takesUnits],
   ["release_at_end", takesUnits],
+  ["repair_pool", (_, model) => components(model).some(({ type }) => type === "resource_pool")],
+  ["repair_first", ({ repair_pool }) => isFilled(repair_pool)],
   ["interrupts", ({ discipline }) => discipline === "priority"],
   [
     "give_back",

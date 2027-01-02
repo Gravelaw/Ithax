@@ -87,6 +87,18 @@ describe("units of several pools", () => {
     expect(shown({ discipline: "fifo", interrupts: true })).toBe(true); // to turn it off
   });
 
+  it("asks who repairs a machine, and whether repairs go first, in their turn", async () => {
+    const jam = { target: "admit" };
+    const asked = (params: Record<string, unknown>, ...pools: string[]) =>
+      ["repair_pool", "repair_first"].filter((name) => {
+        const setting = TYPES.failure?.settings.find((each) => each.name === name);
+        return setting !== undefined && isShown(setting, params, ward({}, ...pools));
+      });
+    expect(asked(jam)).toEqual([]);
+    expect(asked(jam, "crew")).toEqual(["repair_pool"]);
+    expect(asked({ ...jam, repair_pool: "crew" }, "crew")).toEqual(["repair_pool", "repair_first"]);
+  });
+
   it("says what a tick does, and not its name in the file", async () => {
     const sent = show(ward({ discipline: "priority" }), "interrupts");
     await userEvent.click(screen.getByLabelText(/^A more urgent item interrupts/));
@@ -115,6 +127,16 @@ describe("units of several pools", () => {
     expect(references(model)).toEqual([
       { from: "nurse", to: "admit", kind: "pool" },
       { from: "bed", to: "admit", kind: "pool" },
+    ]);
+  });
+
+  it("draws a line from the pool that repairs to the failure", () => {
+    const model = ward({}, "crew");
+    const jam = { id: "jam", type: "failure", params: { target: "admit", repair_pool: "crew" } };
+    (model.components as unknown[]).push(jam);
+    expect(references(model)).toEqual([
+      { from: "crew", to: "jam", kind: "repair" },
+      { from: "jam", to: "admit", kind: "failure" },
     ]);
   });
 });

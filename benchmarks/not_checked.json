@@ -35,6 +35,7 @@
   "priority_mm1": "Priorities with more than one unit, a pool, a shift or a failure.",
   "product_mix": "Whole and yes/no decisions; a plan with a tie.",
   "queue_loss": "Waits and queue lengths; losses with more than one unit.",
+  "repair_person": "Repairs that go first; a person who works or comes with the item; a slowed unit; which unit is repaired, all of which unit tests check.",
   "resource_pool": "A pool shared by several servers; a pool beside a failure, a shift or a full next block, which shared_capacity checks.",
   "schedule_deterministic": "More than one unit; a shift that ends during a service; a shift beside a failure, a pool or a full next block, which shared_capacity checks.",
   "server_count": "Prices; more than one nonlinear limit.",

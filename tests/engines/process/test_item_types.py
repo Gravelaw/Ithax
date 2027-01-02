@@ -37,8 +37,12 @@ def oven(context: Context, types: dict[str, Any], **settings: Any) -> Server:
     return Server("oven", params, context, generator_for(1, 0, "oven"))
 
 
-def at(context: Context, time: float, act: Callable[[], None]) -> None:
-    context.env.timeout(time).callbacks.append(lambda _event: act())
+def _done(_result: object) -> None:
+    """What a callback gives back, which SimPy has no use for."""
+
+
+def at(context: Context, time: float, act: Callable[[], object]) -> None:
+    context.env.timeout(time).callbacks.append(lambda _event: _done(act()))
 
 
 def comes(context: Context, server: Server, *items: tuple[float, float]) -> None:

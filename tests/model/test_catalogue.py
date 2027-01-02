@@ -186,6 +186,8 @@ SETTINGS = [
     ("failure", "preventive", SettingKind.OBJECT, False),
     ("failure", "crew", SettingKind.IDENTIFIER, False),
     ("failure", "stop_at_failed", SettingKind.NUMBER, False),
+    ("failure", "repair_pool", SettingKind.IDENTIFIER, False),
+    ("failure", "repair_first", SettingKind.BOOLEAN, False),
 ]
 
 

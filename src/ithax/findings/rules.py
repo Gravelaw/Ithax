@@ -868,7 +868,8 @@ def _pool_use(
             users = [
                 item.id
                 for item in model.components
-                if item.type == "server" and pool in pool_units(item.settings)
+                if (item.type == "server" and pool in pool_units(item.settings))
+                or (item.type == "failure" and item.settings.get("repair_pool") == pool)
             ]
             text = f"{pool} is busy {percent(utilization)} {_of_the_time(pool, varying)}"
             verb = "waits" if len(users) == 1 else "wait"  # one server waits (#425)

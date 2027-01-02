@@ -242,6 +242,19 @@
           "required": false,
           "integer": true,
           "minimum": 1
+        },
+        {
+          "name": "repair_pool",
+          "kind": "identifier",
+          "required": false,
+          "refers_to": [
+            "resource_pool"
+          ]
+        },
+        {
+          "name": "repair_first",
+          "kind": "boolean",
+          "required": false
         }
       ]
     },

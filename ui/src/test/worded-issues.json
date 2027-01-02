@@ -5457,6 +5457,100 @@
           "hint": "Set 'discipline' to 'priority' and name the 'priority_attribute', or remove 'interrupts'."
         }
       ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/6/params/repair_first": true
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "E122",
+          "severity": "error",
+          "component": "jams",
+          "path": "/components/6/params/repair_pool",
+          "message": "'jams' has 'repair_first', and no 'repair_pool' whose work the repairs go before.",
+          "hint": "Name the pool that does the repairs in 'repair_pool', or remove 'repair_first'."
+        }
+      ]
+    },
+    {
+      "base": "process",
+      "set": {
+        "/components/7": {
+          "id": "mechanic",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 1
+          }
+        },
+        "/components/6/params/repair_pool": "mechanic",
+        "/components/1/params/pools": {
+          "clerk": 1
+        },
+        "/components/8": {
+          "id": "clerk",
+          "type": "resource_pool",
+          "params": {
+            "capacity": 1
+          }
+        },
+        "/components/9": {
+          "id": "desk",
+          "type": "server",
+          "params": {
+            "capacity": 1,
+            "service": {
+              "dist": "constant",
+              "value": "2 min"
+            },
+            "pools": {
+              "mechanic": 1
+            }
+          }
+        },
+        "/components/10": {
+          "id": "desk_jam",
+          "type": "failure",
+          "params": {
+            "target": "desk",
+            "time_to_failure": {
+              "dist": "constant",
+              "value": "5 h"
+            },
+            "time_to_repair": {
+              "dist": "constant",
+              "value": "1 h"
+            },
+            "repair_pool": "clerk"
+          }
+        },
+        "/connections/4/to": "desk.in",
+        "/connections/5": {
+          "from": "desk.out",
+          "to": "exit.in"
+        }
+      },
+      "remove": [],
+      "issues": [
+        {
+          "code": "W213",
+          "severity": "warning",
+          "component": "jams",
+          "path": "/components/6/params/repair_pool",
+          "message": "The repair of 'till' by 'mechanic' can wait for ever: 'desk', when it fails with units of 'mechanic', waits for units of 'clerk', and 'till', when it fails with units of 'clerk', waits for units of 'mechanic'. Once all that is waited for is held like this, none of them moves again.",
+          "hint": "Let a pool do the repairs whose units no item has as it waits, or give the units back before the step that waits."
+        },
+        {
+          "code": "W213",
+          "severity": "warning",
+          "component": "desk_jam",
+          "path": "/components/10/params/repair_pool",
+          "message": "The repair of 'desk' by 'clerk' can wait for ever: 'till', when it fails with units of 'clerk', waits for units of 'mechanic', and 'desk', when it fails with units of 'mechanic', waits for units of 'clerk'. Once all that is waited for is held like this, none of them moves again.",
+          "hint": "Let a pool do the repairs whose units no item has as it waits, or give the units back before the step that waits."
+        }
+      ]
     }
   ]
 }

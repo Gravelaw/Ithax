@@ -766,3 +766,12 @@ W213 /components/1/params/keep/0
 E122 /components/1/params/discipline
   service: 'till' has 'interrupts', and no 'discipline' 'priority' to say which item is more urgent.
   screen:  till lets a more urgent item interrupt, and nothing says which is more urgent. Choose priority as its Discipline, or turn the interruption off.
+E122 /components/6/params/repair_pool
+  service: 'jams' has 'repair_first', and no 'repair_pool' whose work the repairs go before.
+  screen:  jams puts its repairs first, and nothing says who does them. Choose a resource under Repaired by someone of, or clear the tick at Repairs go before other work.
+W213 /components/6/params/repair_pool
+  service: The repair of 'till' by 'mechanic' can wait for ever: 'desk', when it fails with units of 'mechanic', waits for units of 'clerk', and 'till', when it fails with units of 'clerk', waits for units of 'mechanic'. Once all that is waited for is held like this, none of them moves again.
+  screen:  The repair of till can wait for ever: every unit of mechanic can be with items that wait, at desk, for till or what its items have. Choose another resource under Repaired by someone of, or have items give it back before the step where they wait.
+W213 /components/10/params/repair_pool
+  service: The repair of 'desk' by 'clerk' can wait for ever: 'till', when it fails with units of 'clerk', waits for units of 'mechanic', and 'desk', when it fails with units of 'mechanic', waits for units of 'clerk'. Once all that is waited for is held like this, none of them moves again.
+  screen:  The repair of desk can wait for ever: every unit of clerk can be with items that wait, at till, for desk or what its items have. Choose another resource under Repaired by someone of, or have items give it back before the step where they wait.

@@ -26,10 +26,10 @@ describe("the palette's groups", () => {
   });
 
   it("filters by text in the name, the id or the description", () => {
-    // Those of a server, a schedule and of opening hours speak of pools, so they are found too.
+    // Those of a server, a schedule, opening hours and a failure speak of pools, so they are found too.
     expect(shown({ filter: "pool" })).toEqual([
       ["Work", ["server"]],
-      ["Resources", ["resource_pool", "schedule", "opening_hours"]],
+      ["Resources", ["resource_pool", "schedule", "opening_hours", "failure"]],
     ]);
     expect(shown({ filter: "Resource pool" })).toEqual([["Resources", ["resource_pool"]]]);
     // The store's description speaks of stock; its name does not.

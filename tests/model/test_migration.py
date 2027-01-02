@@ -593,6 +593,7 @@ LATER_MINORS = {
     "measures": "0.23",
     "shared_units": "0.23",
     "interruption": "0.23",
+    "repair_person": "0.23",
     "setup_sequence": "0.23",
 }
 
