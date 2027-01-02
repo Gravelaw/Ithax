@@ -8,13 +8,16 @@ import time
 
 import pytest
 from fastapi import FastAPI, Request
+from starlette.responses import Response
 from starlette.testclient import TestClient
+from starlette.types import Receive, Scope, Send
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ithax.service.app import create_app
 from ithax.service.auth import (
     CLIENTS,
     POLICY_VIOLATION,
+    Hardening,
     authenticate_websocket,
     bearer_token,
     host_allowed,
@@ -23,6 +26,7 @@ from ithax.service.auth import (
     token_matches,
 )
 from ithax.service.config import ServiceConfig
+from ithax.service.lifetime import Lifetime
 from service.service_support import AUTH, BASE_URL, PORT, TOKEN, WS_URL, assert_error
 
 # --- HTTP: the token ----------------------------------------------------------------
@@ -350,15 +354,54 @@ def test_a_websocket_with_another_host_is_refused(config: ServiceConfig) -> None
     assert refused.value.reason == "E183"
 
 
-def test_an_open_websocket_holds_the_lifetime(config: ServiceConfig) -> None:
-    app = websocket_app(config)
-    lifetime = app.state.service.lifetime
+def test_a_websocket_holds_the_lifetime_from_its_token_to_its_end(config: ServiceConfig) -> None:
+    """Second review of #815: one without the token, which any user of the computer can open,
+    kept the service from being replaced."""
+    app = create_app(config)
+    lifetime, held = app.state.service.lifetime, []
+
+    @app.websocket("/v1/test/held")
+    async def route(websocket: WebSocket) -> None:
+        held.append(lifetime.holds)
+        if await authenticate_websocket(websocket, config.token, config.websocket_auth_timeout_s):
+            held.append(lifetime.holds)
+            await websocket.close()
+
     with TestClient(app, base_url=BASE_URL) as client:
-        with client.websocket_connect(f"{WS_URL}/v1/test/socket") as socket:
-            assert lifetime.holds == 1
-            socket.send_text(json.dumps({"token": TOKEN}))
-            socket.receive_json()
+        for token in (TOKEN, "wrong"):
+            with client.websocket_connect(f"{WS_URL}/v1/test/held") as socket:
+                socket.send_json({"token": token})
+                with pytest.raises(WebSocketDisconnect):
+                    socket.receive_json()
+    assert held == [0, 1, 0]
     assert lifetime.holds == 0
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "holds"),
+    [
+        ("GET", "/v1/ui/index.html", 0),
+        ("HEAD", "/v1/ui/", 0),
+        ("POST", "/v1/page-codes/take", 0),
+        ("POST", "/v1/system/stop", 0),
+        ("GET", "/v1/system", 1),
+    ],
+)
+def test_a_request_that_needs_no_token_does_not_hold_the_lifetime(
+    method: str, path: str, holds: int
+) -> None:
+    """Second review of #815: any user of the computer can send one and never end it."""
+    lifetime, held = Lifetime(60.0), []
+
+    async def inner(scope: Scope, receive: Receive, send: Send) -> None:
+        held.append(lifetime.holds)
+        await Response()(scope, receive, send)
+
+    origins: frozenset[str] = frozenset()
+    app = Hardening(inner, port=PORT, token=TOKEN, allowed_origins=origins, lifetime=lifetime)
+    client = TestClient(app, base_url=BASE_URL, headers=AUTH)
+    assert client.request(method, path).status_code == 200
+    assert held == [holds]
 
 
 # --- X-Client ---------------------------------------------------------------------------

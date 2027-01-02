@@ -195,11 +195,11 @@ def test_a_run_that_is_being_started_keeps_the_service_and_none_starts_after_the
     late = client.post(f"/v1/projects/{pid}/runs", json={"experiment_id": "base"})
     assert late.status_code == 503
     assert_error(late.json(), "E187")
-    with (
-        pytest.raises(WebSocketDisconnect),
-        client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events"),
-    ):
-        pass  # pragma: no cover - refused before it opens
+    with client.websocket_connect(f"{WS_URL}/v1/projects/{pid}/events") as socket:
+        socket.send_json({"token": TOKEN})
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_json()
+    assert (closed.value.code, closed.value.reason) == (1001, "E187")
     assert asked_to_stop(client) == {"stopping": True}
     assert runs.unfinished(pid) == []
     assert stopped == [True, True]
