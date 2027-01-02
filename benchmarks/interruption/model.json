@@ -1,0 +1,115 @@
+{
+  "format_version": "0.23",
+  "meta": {
+    "name": "An urgent item interrupts, benchmark",
+    "description": "Spec 2 benchmark interruption (#1180): the two classes of the benchmark item types, where a quick item interrupts a slow one, which goes on later with the work it has left. The quick find only their own kind before them, and the slow take the time of a preemptive M/G/1 queue."
+  },
+  "domain": "process",
+  "components": [
+    {
+      "id": "quick",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "200 s"
+        },
+        "attributes": {
+          "class": {
+            "dist": "constant",
+            "value": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "slow",
+      "type": "source",
+      "params": {
+        "interarrival": {
+          "dist": "exponential",
+          "mean": "5 min"
+        },
+        "attributes": {
+          "class": {
+            "dist": "constant",
+            "value": 2
+          }
+        }
+      }
+    },
+    {
+      "id": "till",
+      "type": "server",
+      "params": {
+        "capacity": 1,
+        "service": {
+          "dist": "exponential",
+          "mean": "2 min"
+        },
+        "discipline": "priority",
+        "priority_attribute": "class",
+        "types": {
+          "attribute": "class",
+          "each": {
+            "quick": {
+              "equals": 1,
+              "service": {
+                "dist": "exponential",
+                "mean": "30 s"
+              }
+            },
+            "slow": {
+              "equals": 2
+            }
+          }
+        },
+        "interrupts": true
+      }
+    },
+    {
+      "id": "exit",
+      "type": "sink",
+      "params": {
+        "types": {
+          "attribute": "class",
+          "each": {
+            "quick": {
+              "equals": 1
+            },
+            "slow": {
+              "equals": 2
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": "quick.out",
+      "to": "till.in"
+    },
+    {
+      "from": "slow.out",
+      "to": "till.in"
+    },
+    {
+      "from": "till.out",
+      "to": "exit.in"
+    }
+  ],
+  "experiments": [
+    {
+      "id": "benchmark",
+      "length": "200 h",
+      "warmup": "10 h",
+      "replications": 100,
+      "seed": 1180
+    }
+  ],
+  "run": {
+    "target": "local",
+    "fidelity": "standard"
+  }
+}

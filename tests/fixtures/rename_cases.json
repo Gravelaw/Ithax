@@ -454,6 +454,11 @@
           ]
         },
         {
+          "name": "interrupts",
+          "kind": "boolean",
+          "required": false
+        },
+        {
           "name": "learning_rate",
           "kind": "number",
           "required": false,

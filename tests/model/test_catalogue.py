@@ -137,6 +137,7 @@ SETTINGS = [
     ("server", "keep", SettingKind.IDENTIFIER, False),
     ("server", "give_back", SettingKind.IDENTIFIER, False),
     ("server", "release_at_end", SettingKind.BOOLEAN, False),
+    ("server", "interrupts", SettingKind.BOOLEAN, False),
     ("delay", "give_back", SettingKind.IDENTIFIER, False),
     ("delay", "time_factor", SettingKind.ITEM_EXPRESSION, False),
     ("assign", "set", SettingKind.OBJECT, True),
@@ -440,7 +441,7 @@ def test_measure_kinds() -> None:
     times = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.TIME}
     rates = {name for name, kind in MEASURE_KINDS.items() if kind is MeasureKind.RATE}
     assert times == {*spread("wait"), *spread("cycle_time"), *spread("time")}
-    assert rates == {"throughput", "rate", "orders", "discarded", "reneged"}
+    assert rates == {"throughput", "rate", "orders", "discarded", "reneged", "interrupted"}
 
 
 # --- distributions (spec 1 "Distributions") -----------------------------------------------

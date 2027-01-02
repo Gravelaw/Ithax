@@ -1175,6 +1175,7 @@ Each says its milestone where it is not built yet, and until then the screens do
   The panel shows the order of the routes under the rule `condition`, and says what it means.
   A server's "Units of each pool" (#924) offers the pools of the model in a menu; "Keep after this step" and the units' return at the end of the service are there once it takes a unit, and "Give back after this step" once a block keeps one.
   Each pool a server takes units of has its line on the Canvas.
+  Under the discipline `priority` a server asks whether a more urgent item interrupts one in service (#1180).
   A `measure` (#1172) says on its card what it measures, as "time since came"; Results show its times with the waits and times in the system.
   Results write a type's measure with the type in brackets, "average wait (bread)", and a comparison counts it as a part of its block's.
   The `targets` of an `opening_hours` block are ticked, not typed: a tick box for each block of the model that may be named, and for each name in the file that is no such block, so that it can be taken out.

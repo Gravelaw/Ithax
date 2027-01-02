@@ -1,4 +1,5 @@
-/** The side panel's settings for the units of several pools (issue 924). */
+/** The side panel's settings for the units of several pools (issue 924), and the interruption of
+ * a less urgent item (issue 1180). */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -73,6 +74,25 @@ describe("units of several pools", () => {
     expect(shownFor(keeping, 1)).toEqual(["pool", "pools", "give_back"]);
     // One that is set stays in view, to be cleared.
     expect(shownFor(ward({ keep: ["bed"] }), 0)).toEqual(["pool", "keep"]);
+  });
+
+  it("asks whether urgent items interrupt only where some are more urgent", () => {
+    const shown = (params: Record<string, unknown>) => {
+      const setting = TYPES.server?.settings.find(({ name }) => name === "interrupts");
+      return setting !== undefined && isShown(setting, params, ward(params));
+    };
+    expect(shown({})).toBe(false);
+    expect(shown({ discipline: "lifo" })).toBe(false);
+    expect(shown({ discipline: "priority" })).toBe(true);
+    expect(shown({ discipline: "fifo", interrupts: true })).toBe(true); // to turn it off
+  });
+
+  it("says what a tick does, and not its name in the file", async () => {
+    const sent = show(ward({ discipline: "priority" }), "interrupts");
+    await userEvent.click(screen.getByLabelText(/^A more urgent item interrupts/));
+    expect(sent).toEqual([{ edit: "set_setting", id: "admit", path: "/interrupts", value: true }]);
+    show(ward({ pool: "bed" }, "bed"), "release_at_end");
+    expect(screen.getByLabelText(/^Give pool units back at the end/)).toBeTruthy();
   });
 
   it("adds a pool from a menu that leaves out those taken", async () => {

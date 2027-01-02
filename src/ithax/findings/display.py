@@ -214,6 +214,7 @@ STATISTICS: dict[str, str] = {
     "stockouts": "stockouts",
     "orders": "orders placed",
     "reneged": "left the queue",
+    "interrupted": "interruptions",
     "created": "items created",
     "count": "items finished",
     "items": "items finished, inside batches too",

@@ -24,6 +24,10 @@ Python package (owner decision F7, 2026-11-13).
   (#835; format 0.23).
 - Results says what one more of each limit of a plan is worth and between which numbers that holds, and
   says so where it is not one number (#1157).
+- A process model has times, set-ups and results by type of item (#1164), formulas on an item's
+  attributes for times and routes (#1168), and measures of your own (#1172; format 0.23).
+- A server takes units of several pools at once, and an item can keep them through later steps, as a
+  patient keeps a bed (#924). A more urgent item can interrupt one in service (#1180; format 0.23).
 - A plan's formula can sum over a set and read a table or a parameter (#853; format 0.23).
 - The formula of a plan's goal and limits is typed on the Plan screen, with what is wrong told by its
   character, and a button chooses the solver it needs (#853).

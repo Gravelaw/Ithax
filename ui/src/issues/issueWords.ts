@@ -149,6 +149,12 @@ const missing: Write = ({ parts, Place, place, owner }) => {
   if (list !== "components") return { text: `${Place} is not set.`, hint: "Fill it in." };
   const pair = ONE_OF_TWO.get(setting);
   if (pair !== undefined && key === undefined) return { text: pair.ask(owner) };
+  if (setting === "discipline") {
+    return {
+      text: `${owner} lets a more urgent item interrupt, and nothing says which is more urgent.`,
+      hint: "Choose priority as its Discipline, or turn the interruption off.",
+    };
+  }
   if (setting === "weights" && key !== undefined) {
     return { text: `The route ${key} of ${owner} has no weight.`, hint: "Give it one." };
   }

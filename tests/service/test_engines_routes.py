@@ -173,6 +173,7 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
             "required": False,
             "required_when": ["discipline", "priority"],
         },
+        {"name": "interrupts", "kind": "boolean", "required": False},
         {
             "name": "learning_rate",
             "kind": "number",
@@ -225,6 +226,7 @@ def test_a_server_is_described_in_full(client: TestClient) -> None:
     assert server["metrics_if"] == {
         "wait_target": "wait.within_target",
         "types": "state.setup",
+        "interrupts": "interrupted",
     }
     assert server["metrics_by_type"] == [
         "wait.mean",
